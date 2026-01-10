@@ -1,0 +1,5 @@
+Timestamp, Query, Predicted_Tag, Confidence, Figma_Frame
+2026-01-10 18:01:01, Hello!, greeting, 0.98, 01_Home
+2026-01-10 18:01:01, Is it scratched?, grading_system, 0.99, 03_Product
+2026-01-10 18:01:01, How long is shipping?, shipping, 0.93, 05_Checkout
+2026-01-10 18:01:01, Do you sell car tires?, payment_methods, 0.44, 01_Home
