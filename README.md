@@ -12,7 +12,7 @@ A context-aware Neural Network backend for the South African circular economy. T
 
 ### 🛠️ Collaboration Workflow
 1. **Design (Kamo):** Figma components are assigned Frame IDs (e.g., `03_Product`).
-2. **Engineering (Sendy):** Flask API receives Frame ID + User Intent + Product Metadata.
+2. **Engineering (Thabang):** Flask API receives Frame ID + User Intent + Product Metadata.
 3. **Delivery:** AI responds based on the user's specific location in the buyer journey.
 
 ### 🇿🇦 Logistics Integration
