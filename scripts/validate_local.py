@@ -9,7 +9,8 @@ What it runs, and what a PASS means:
   3 tests         the full pytest suite
   4 smoke         every page answers, using Flask's test client (no port, no network)
   5 checkout      a synthetic order is placed, a second shopper is refused the same piece,
-                  and the demo payment marks it paid only through the provider-confirmation path
+                  the demo payment marks it paid only through the provider-confirmation path,
+                  and a refund needs a second person's approval before it is sent
   6 event log     the events report on the smoke run balances and finds no personal data
   7 payments env  which providers your environment would switch on; secrets are never printed
   8 repo hygiene  untracked .env, no large binaries added, the legacy files are reported
@@ -124,9 +125,22 @@ def checkout(tmp):
     if app.config["ORDERS"].get_public(order_id)["status"] != "awaiting_payment":
         return "FAIL", "a bare return marked the order paid"
     shopper.post(url, data={"outcome": "paid"}, follow_redirects=True)  # back through /pay/return, as a browser would
-    status = app.config["ORDERS"].get_public(order_id)["status"]
-    return ("PASS", f"order placed, double sale refused, paid via confirmation ({order_id})") \
-        if status == "paid" else ("FAIL", f"order ended as {status}")
+    book = app.config["ORDERS"]
+    status = book.get_public(order_id)["status"]
+    if status != "paid":
+        return "FAIL", f"order ended as {status}"
+    from store import refunds as refund_flow
+    rid = book.request_refund(order_id, book.refundable_cents(order_id), "Validation refund", "Requester")
+    try:
+        book.approve_refund(rid, "Requester")
+        return "FAIL", "the person who requested a refund could also approve it"
+    except Exception:
+        pass
+    book.approve_refund(rid, "Approver")
+    refunded = refund_flow.submit(book, {"demo": demo}, rid)["status"]
+    if refunded != "complete" or book.refundable_cents(order_id) != 0:
+        return "FAIL", f"demo refund ended as {refunded}"
+    return "PASS", f"order placed, double sale refused, paid via confirmation, refunded with 2-person approval ({order_id})"
 
 
 @check("event log")
