@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Demo payment · Second Story Collective{% endblock %}
+{% block main %}
+<section class="band narrow">
+  <h1 class="page-title">Demo payment</h1>
+  <p class="payment-note"><strong>This is not a real payment page.</strong> No money moves and no bank or card
+    details are asked for. It stands in for Ozow or Peach Payments so the order flow can be shown before the
+    shop has a merchant account. It is only on when the shop runs with PAYMENTS_DEMO=1.</p>
+  <form method="post" class="pay-options">
+    <button class="button" type="submit" name="outcome" value="paid">Simulate a successful payment</button>
+    <button class="button button-quiet" type="submit" name="outcome" value="failed">Simulate a cancelled payment</button>
+  </form>
+</section>
+{% endblock %}

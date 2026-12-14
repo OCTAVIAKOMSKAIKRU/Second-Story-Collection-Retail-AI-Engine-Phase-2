@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block main %}
+<section class="hero">
+  <div class="hero-circles" aria-hidden="true"><span></span><span></span></div>
+  <div class="hero-inner">
+    <h1 class="hero-word">The<br>Second<br>Story</h1>
+    <p class="hero-sub">collective</p>
+    <p class="hero-line">Every item has a story to tell.</p>
+    <p class="hero-copy">Pre-loved home pieces, clothing and appliances, cleaned, checked and graded honestly.
+      Every piece is one of a kind: when it's gone, it's gone.</p>
+    <a class="button button-light" href="{{ url_for('shop') }}">Browse the collection</a>
+  </div>
+</section>
+
+<section class="band">
+  <div class="section-head">
+    <h2>Newly listed</h2>
+    <a href="{{ url_for('shop') }}">See everything</a>
+  </div>
+  <div class="grid">
+    {% for i in featured %}{% include "_tile.html" %}{% endfor %}
+  </div>
+</section>
+
+<section class="band band-soft trust">
+  <div class="trust-item">
+    <h3>Graded, not guessed</h3>
+    <p>{% for g in store.facts.grades %}<strong>Grade {{ g.grade }} · {{ g.label }}</strong>: {{ g.meaning }} {% endfor %}
+      Each listing names its own marks.</p>
+  </div>
+  <div class="trust-item">
+    <h3>Delivered your way</h3>
+    <p>{% for d in store.facts.delivery_options %}{{ d.label }}{% if d.fee_zar %} R{{ d.fee_zar }}{% else %} free{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}</p>
+  </div>
+  <div class="trust-item">
+    <h3>Ask before you buy</h3>
+    <p>Our assistant answers from the listing and our policies, and tells you when it doesn't know.</p>
+  </div>
+</section>
+{% endblock %}

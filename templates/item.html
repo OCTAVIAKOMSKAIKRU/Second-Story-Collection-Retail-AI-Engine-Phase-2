@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} · Second Story Collective{% endblock %}
+{% block body_attrs %}data-product-id="{{ item.id }}"{% endblock %}
+{% block main %}
+<section class="band product">
+  {% if item.photo %}
+  <img class="product-photo" src="{{ url_for('static', filename='img/items/' ~ item.photo) }}" alt="{{ item.photo_alt }}" width="900" height="900">
+  {% else %}
+  <div class="product-art" aria-hidden="true">
+    <span class="tile-cat">{{ item.category }}</span>
+    <span class="product-art-name">{{ item.title }}</span>
+  </div>
+  {% endif %}
+  <div class="product-info">
+    <p class="crumb"><a href="{{ url_for('shop', category=item.category) }}">{{ item.category }}</a></p>
+    <h1>{{ item.title }}</h1>
+    <p class="product-price">R{{ "{:,}".format(item.price_zar) }}</p>
+    <p class="grade grade-{{ item.grade|lower }}">Grade {{ item.grade }} · {{ item.grade_info.label }}</p>
+
+    <dl class="facts">
+      <dt>Condition</dt><dd>{{ item.condition_notes }}</dd>
+      {% if item.dimensions %}<dt>Size</dt><dd>{{ item.dimensions }}</dd>{% endif %}
+      <dt>Its story</dt><dd class="story">{{ item.story }}</dd>
+      <dt>Reference</dt><dd>{{ item.id }} · one of a kind</dd>
+    </dl>
+
+    {% if item.availability == 'available' %}
+    <button class="button" type="button" data-add-to-cart="{{ item.id }}">Add to cart</button>
+    <p class="added" data-added-note hidden>Added. <a href="{{ url_for('cart') }}">View cart</a></p>
+    {% else %}
+    <p class="status">This piece has been {{ 'reserved' if item.availability == 'reserved' else 'sold' }}.</p>
+    {% endif %}
+
+    <div class="delivery-box">
+      <h2>Delivery</h2>
+      <ul>
+        {% for d in store.facts.delivery_options %}
+        <li><strong>{{ d.label }}</strong> · {% if d.fee_zar %}R{{ d.fee_zar }}{% else %}Free{% endif %} · {{ d.eta }}</li>
+        {% endfor %}
+      </ul>
+      {% if item.category == 'Appliances' %}<p>{{ store.fact('warranty').answer }}</p>{% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}
