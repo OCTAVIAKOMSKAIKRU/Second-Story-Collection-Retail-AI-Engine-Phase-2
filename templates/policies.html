@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Delivery, grading &amp; policies · Second Story Collective{% endblock %}
+{% block main %}
+<section class="band narrow">
+  <h1 class="page-title">Delivery, grading &amp; policies</h1>
+  <p class="lead">This page, the product pages, checkout and the shop assistant all read from the same set of facts,
+    so they can't contradict each other.</p>
+  {% set labels = {'confirmed': 'Confirmed', 'owner_to_confirm': 'Draft: awaiting owner confirmation', 'not_live': 'Not live yet', 'not_published': 'Not published yet'} %}
+  {% for f in store.facts.facts %}
+  <article class="policy">
+    <h2>{{ f.title }}</h2>
+    <p class="policy-status status-{{ f.status }}">{{ labels.get(f.status, f.status) }}</p>
+    <p>{{ f.answer }}</p>
+  </article>
+  {% endfor %}
+</section>
+{% endblock %}

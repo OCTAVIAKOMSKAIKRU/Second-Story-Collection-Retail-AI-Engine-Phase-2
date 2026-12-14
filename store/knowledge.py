@@ -1,0 +1,179 @@
+"""The shop assistant: retrieval over store facts and the catalogue, answers grounded in what it retrieved.
+
+Phase 2's engine was a bag-of-words intent classifier (TFLearn) that picked a canned response
+at random, so business facts lived inside training responses and could contradict each other.
+This version keeps the same idea and the same training patterns, but:
+
+- every answer is built from a retrieved record (a store fact or a catalogue item), and returns
+  the ids it used as `sources` (standard S11: no ungrounded claims);
+- a low score hands off to a person instead of guessing;
+- it needs no ML runtime: TF-IDF and cosine similarity in plain Python, deterministic (S8).
+
+It retrieves; it does not generate free text. A language model could later phrase answers from
+the same retrieved records, but that is a separate decision (cost, keys, data sent off-site).
+"""
+import json
+import math
+import os
+import re
+from collections import Counter
+
+from store.catalog import ROOT
+
+RETRIEVER_VERSION = "retr-v1"
+INTENTS_PATH = os.path.join(ROOT, "data", "basic_ecom.json")
+MIN_SCORE = 0.18        # below this the assistant hands off (tuned in tests/test_assistant.py)
+ITEM_MIN_SCORE = 0.13   # an item match must be at least this strong to be suggested
+MAX_ITEMS = 3
+
+# Phase 2 intent tags mapped to the fact that now answers them. Their training patterns are
+# reused as extra retrieval text, so the work that went into them is kept.
+INTENT_TO_FACT = {"grading_system": "grading", "shipping": "delivery", "warranty_trust": "warranty",
+                  "payment_methods": "payment", "location": "collection"}
+
+STOPWORDS = set("""a an the is are am be been do does did i you we our your my me it its this that
+to of in on for with and or but if at by from as can could would will should what which who how
+there here any some have has had not no yes so just about please hi hello hey""".split())
+_WORD = re.compile(r"[a-z0-9]+")
+
+
+def _stem(w):
+    """Light, predictable stemming: plurals and -ing/-ed only."""
+    if len(w) <= 3:
+        return w
+    if w.endswith("ies") and len(w) > 4:
+        return w[:-3] + "y"
+    if w.endswith(("sses", "xes", "ches", "shes", "zes")):
+        return w[:-2]
+    if w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        return w[:-1]
+    for suffix in ("ing", "ed"):
+        if len(w) > len(suffix) + 3 and w.endswith(suffix):
+            return w[: -len(suffix)]
+    return w
+
+
+def tokens(text):
+    return [_stem(w) for w in _WORD.findall(str(text).lower()) if w not in STOPWORDS]
+
+
+GREETING = re.compile(r"^\s*(hi|hello|hey|good (day|morning|afternoon|evening)|howzit|sawubona|molo)\b[\s!.?]*$", re.I)
+
+
+class Assistant:
+    def __init__(self, store, whatsapp_number=None):
+        self.store = store
+        self.whatsapp = re.sub(r"\D", "", whatsapp_number or "") or None
+        self.version = f"{RETRIEVER_VERSION}|{store.facts_version}|{store.catalog_version}"
+        patterns = self._load_patterns()
+        self.docs = []  # (kind, id, token Counter)
+        for f in store.facts["facts"]:
+            text = " ".join([f["title"], f["keywords"], f["answer"], " ".join(patterns.get(f["id"], []))])
+            self.docs.append(("fact", f["id"], Counter(tokens(text))))
+        for item in store.items.values():
+            g = store.grades[item["grade"]]
+            text = " ".join([item["title"], item["title"], item.get("tags", ""), item["category"], g["label"], item["condition_notes"],
+                             item.get("dimensions", ""), item["story"]])
+            self.docs.append(("item", item["id"], Counter(tokens(text))))
+        df = Counter()
+        for _, _, tf in self.docs:
+            df.update(tf.keys())
+        n = len(self.docs)
+        self.idf = {t: math.log((1 + n) / (1 + c)) + 1 for t, c in df.items()}
+        self.vectors = [self._vec(tf) for _, _, tf in self.docs]
+        self.facts = {f["id"]: f for f in store.facts["facts"]}
+
+    @staticmethod
+    def _load_patterns():
+        try:
+            with open(INTENTS_PATH, encoding="utf-8") as f:
+                intents = json.load(f)["users"]
+        except (OSError, ValueError, KeyError):
+            return {}
+        out = {}
+        for intent in intents:
+            fact_id = INTENT_TO_FACT.get(intent.get("tag"))
+            if fact_id:
+                out.setdefault(fact_id, []).extend(intent.get("patterns", []))
+        return out
+
+    def _vec(self, tf):
+        v = {t: c * self.idf.get(t, 0.0) for t, c in tf.items()}
+        norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
+        return {t: x / norm for t, x in v.items()}
+
+    def search(self, query):
+        """Scored documents, best first. Ties break on document order, so results are stable."""
+        q = self._vec(Counter(tokens(query)))
+        scored = []
+        for n, ((kind, doc_id, _), v) in enumerate(zip(self.docs, self.vectors)):
+            s = sum(w * v.get(t, 0.0) for t, w in q.items())
+            if s > 0:
+                scored.append((round(s, 6), -n, kind, doc_id))
+        scored.sort(reverse=True)
+        return [(kind, doc_id, s) for s, _, kind, doc_id in scored]
+
+    # ---- answers ---------------------------------------------------------------------------
+
+    def _result(self, reply, sources, confidence, handoff=False, items=None):
+        return {"reply": reply, "sources": sources, "confidence": round(float(confidence), 3),
+                "handoff": handoff, "items": items or [], "kb_version": self.version}
+
+    def _handoff(self, confidence):
+        if self.whatsapp:
+            reply = (f"I'm not sure, and I'd rather not guess. Our Woodstock team can help on WhatsApp: "
+                     f"https://wa.me/{self.whatsapp}")
+        else:
+            reply = "I'm not sure, and I'd rather not guess. Please ask our team directly; they'll help."
+        return self._result(reply, [], confidence, handoff=True)
+
+    def _item_summary(self, item):
+        g = self.store.grades[item["grade"]]
+        return {"id": item["id"], "title": item["title"], "price_zar": item["price_zar"],
+                "grade": item["grade"], "grade_label": g["label"], "status": item["status"]}
+
+    def answer(self, message, frame="01_Home", product_id=None, product_meta=None):
+        message = str(message or "").strip()
+        if not message:
+            return self._result("Ask me about an item, delivery, grading or collection.", [], 0.0)
+        if GREETING.match(message):
+            return self._result("Hello! Welcome to Second Story Collective. Ask me about any piece, "
+                                "how we grade, or delivery.", [], 1.0)
+
+        product = self.store.items.get(product_id) if product_id else None
+        hits = self.search(message)
+        if not hits:
+            return self._handoff(0.0)
+
+        top_fact = next(((d, s) for k, d, s in hits if k == "fact"), (None, 0.0))
+        item_hits = [(d, s) for k, d, s in hits if k == "item" and s >= ITEM_MIN_SCORE]
+        best_kind, best_id, best_score = hits[0]
+
+        # On a product page, condition questions are answered about THIS item.
+        if top_fact[0] == "grading" and top_fact[1] >= MIN_SCORE and (product or product_meta):
+            if product:
+                g = self.store.grades[product["grade"]]
+                reply = (f"This {product['title']} is Grade {product['grade']} ({g['label']}): "
+                         f"{product['condition_notes']} {g['meaning']}")
+                return self._result(reply, [f"item:{product['id']}", "fact:grading"], top_fact[1])
+            name, grade = product_meta.get("name"), product_meta.get("grade")
+            g = self.store.grades.get(grade)
+            if name and g:
+                reply = f"This {name} is Grade {grade} ({g['label']}). {g['meaning']}"
+                return self._result(reply, ["fact:grading"], top_fact[1])
+
+        if best_kind == "item" and item_hits:
+            items = [self.store.items[d] for d, _ in item_hits]
+            available = [i for i in items if i["status"] == "available"][:MAX_ITEMS]
+            if available:
+                listed = "; ".join(f"{i['title']} (Grade {i['grade']}, R{i['price_zar']:,})" for i in available)
+                return self._result(f"Here's what I found: {listed}.",
+                                    [f"item:{i['id']}" for i in available], best_score,
+                                    items=[self._item_summary(i) for i in available])
+            return self._result("The closest pieces I found have already been ordered. New items come in "
+                                "regularly, so please check back.", [f"item:{items[0]['id']}"], best_score)
+
+        if top_fact[0] and top_fact[1] >= MIN_SCORE:
+            fact = self.facts[top_fact[0]]
+            return self._result(fact["answer"], [f"fact:{fact['id']}"], top_fact[1])
+        return self._handoff(best_score)

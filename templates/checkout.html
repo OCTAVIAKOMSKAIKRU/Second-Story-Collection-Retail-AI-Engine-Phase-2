@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Checkout · Second Story Collective{% endblock %}
+{% block main %}
+<section class="band narrow">
+  <h1 class="page-title">Checkout</h1>
+  <div class="checkout" data-checkout>
+    <div class="summary" data-checkout-summary><p class="empty">Loading your cart…</p></div>
+
+    <form class="checkout-form" data-checkout-form novalidate>
+      <fieldset>
+        <legend>Delivery</legend>
+        {% for d in store.facts.delivery_options %}
+        <label class="radio">
+          <input type="radio" name="delivery_id" value="{{ d.id }}" {% if loop.first %}checked{% endif %}>
+          <span><strong>{{ d.label }}</strong> · {% if d.fee_zar %}R{{ d.fee_zar }}{% else %}Free{% endif %} · {{ d.eta }}<br>
+          <small>{{ d.detail }}</small></span>
+        </label>
+        {% endfor %}
+      </fieldset>
+
+      <fieldset>
+        <legend>Your details</legend>
+        <label>Name<input name="name" autocomplete="name" required maxlength="100"></label>
+        <label>Email<input name="email" type="email" autocomplete="email" required maxlength="200"></label>
+        <label>Phone<input name="phone" type="tel" autocomplete="tel" required placeholder="082 123 4567"></label>
+        <label class="check">
+          <input type="checkbox" name="consent">
+          <span>I agree that Second Story Collective may use my name, email and phone number only to arrange
+            payment and delivery of this order. They are not used for marketing or shared beyond delivery partners.</span>
+        </label>
+      </fieldset>
+
+      <p class="payment-note"><strong>Payment.</strong> {{ store.fact('payment').answer }} The pieces are held for you meanwhile.</p>
+      <p class="form-error" data-form-error role="alert" hidden></p>
+      <button class="button" type="submit" data-place-order>Place order</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

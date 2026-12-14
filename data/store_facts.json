@@ -1,0 +1,41 @@
+{
+  "_meta": {
+    "dataset": "store_facts",
+    "version": "facts-v1",
+    "note": "The ONE place business facts live (standard S11). The assistant, product pages and checkout all read from here, so they cannot contradict each other. status=owner_to_confirm means the fact came from earlier project material and the owner has not yet confirmed it for launch.",
+    "sources": "README.md logistics section; data/basic_ecom.json responses. The basic_ecom shipping line '3-5 days, free over R1000' contradicted the README and was NOT carried over."
+  },
+  "delivery_options": [
+    {"id": "paxi", "label": "PAXI", "fee_zar": 60, "eta": "7-9 days", "detail": "Collect from a PAXI point near you."},
+    {"id": "postnet", "label": "Postnet", "fee_zar": 100, "eta": "2-3 days", "detail": "Counter-to-counter at your nearest Postnet."},
+    {"id": "courier_guy", "label": "The Courier Guy", "fee_zar": 120, "eta": "door to door", "detail": "Delivered to your door."},
+    {"id": "woodstock", "label": "Woodstock collection", "fee_zar": 0, "eta": "by arrangement", "detail": "Free. Collect from our Woodstock, Cape Town base. We'll arrange a time with you."}
+  ],
+  "grades": [
+    {"grade": "A", "label": "Pristine", "meaning": "Like new. No visible wear."},
+    {"grade": "B", "label": "Good", "meaning": "Minor cosmetic wear. Fully functional, cleaned and checked."}
+  ],
+  "facts": [
+    {"id": "delivery", "title": "Delivery options", "status": "owner_to_confirm",
+     "keywords": "ship shipping deliver delivery courier paxi postnet how long days fee cost send nationwide",
+     "answer": "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."},
+    {"id": "collection", "title": "Collection in Woodstock", "status": "owner_to_confirm",
+     "keywords": "where located location address store shop woodstock cape town collect pickup pick up visit walk in",
+     "answer": "We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."},
+    {"id": "grading", "title": "How we grade items", "status": "owner_to_confirm",
+     "keywords": "grade grading condition quality scratched scratch marks wear refurbished used pristine good dent damage",
+     "answer": "Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new. Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."},
+    {"id": "warranty", "title": "Appliance warranty", "status": "owner_to_confirm",
+     "keywords": "warranty guarantee breaks broken fail faulty repair replace safe trust",
+     "answer": "Appliances carry a 6-month technical warranty: if one fails technically in that time, we repair or replace it. Clothing and home pieces are sold as described."},
+    {"id": "payment", "title": "Payment", "status": "not_live",
+     "keywords": "pay payment eft card credit debit ozow peach visa mastercard instant",
+     "answer": "Online payment isn't connected yet. Card and Instant EFT are planned. For now, an order is recorded as 'awaiting payment' and our team contacts you to arrange it."},
+    {"id": "returns", "title": "Returns", "status": "not_published",
+     "keywords": "return returns refund exchange send back money back change mind",
+     "answer": "Our returns policy hasn't been published yet, so I won't guess. Please ask our team directly and they'll help."},
+    {"id": "one_of_a_kind", "title": "Every item is one of a kind", "status": "confirmed",
+     "keywords": "stock more another same size available restock sold out reserved quantity two",
+     "answer": "Every piece is a single item: when it's sold, it's gone. If something shows as reserved, someone has ordered it."}
+  ]
+}
