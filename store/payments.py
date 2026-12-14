@@ -75,8 +75,7 @@ class Provider:
         self.env = env if env is not None else os.environ
         self.transport = transport or urllib_transport
         self.clock = clock
-        self._token = None
-        self._token_expires = 0
+        self._tokens = {}  # scope -> (token, expires_at)
 
     def configured(self):
         return all(self.env.get(k) for k in self.required_env)
@@ -84,11 +83,15 @@ class Provider:
     def missing(self):
         return [k for k in self.required_env if not self.env.get(k)]
 
-    def _bearer(self):
-        if not self._token or self.clock() > self._token_expires - 60:
-            self._token, lifetime = self._fetch_token()
-            self._token_expires = self.clock() + lifetime
-        return self._token
+    def _bearer(self, scope="payments"):
+        token, expires = self._tokens.get(scope, (None, 0))
+        if not token or self.clock() > expires - 60:
+            token, lifetime = self._fetch_token(scope)
+            self._tokens[scope] = (token, self.clock() + lifetime)
+        return token
+
+    # Refund outcomes, provider-neutral.
+    REFUND_DONE, REFUND_PENDING, REFUND_FAILED = "complete", "pending", "failed"
 
 
 # ---- Ozow One API ----------------------------------------------------------------------------
@@ -112,10 +115,11 @@ class OzowProvider(Provider):
     def base(self):
         return self.BASES.get(self.env.get("OZOW_ENV", "staging"), self.BASES["staging"])
 
-    def _fetch_token(self):
+    def _fetch_token(self, scope="payments"):
+        # One token per scope, so a client without the 'refunds' scope still takes payments.
         body = urllib.parse.urlencode({"client_id": self.env["OZOW_CLIENT_ID"],
                                        "client_secret": self.env["OZOW_CLIENT_SECRET"],
-                                       "scope": "payments", "grant_type": "client_credentials"}).encode()
+                                       "scope": scope, "grant_type": "client_credentials"}).encode()
         data = _json(*self.transport("POST", f"{self.base}/token",
                                      {"Content-Type": "application/x-www-form-urlencoded"}, body), "Ozow token")
         if not data.get("access_token"):
@@ -166,6 +170,36 @@ class OzowProvider(Provider):
             return {"outcome": PENDING, "detail": ",".join(statuses) or "no transaction yet"}
         return {"outcome": FAILED, "detail": ",".join(statuses)}
 
+    # Refunds: POST /v1/transactions/{id}/refunds (scope 'refunds'); GET /v1/refunds/{id}.
+    # Ozow pays refunds from the merchant's float, which must be funded first.
+    # The response names the bank account paid to (paidTo): it is read for nothing and stored nowhere.
+    OZOW_REFUND_STATES = {"complete": "complete", "pending": "pending", "submitted": "pending",
+                          "failed": "failed", "cancelled": "failed", "returned": "failed"}
+
+    def refund(self, payment, refund):
+        if not payment.get("transaction_id"):
+            raise PaymentError("Ozow refund: the payment has no transaction id")
+        body = {"amount": {"currency": "ZAR", "value": refund["amount_cents"] / 100},
+                "reason": refund["reason"][:100], "realTimePayment": False}
+        tx = urllib.parse.quote(payment["transaction_id"], safe="")
+        data = _json(*self.transport("POST", f"{self.base}/transactions/{tx}/refunds", {
+            "Authorization": f"Bearer {self._bearer('refunds')}", "Content-Type": "application/json",
+            "Idempotency-Key": f"refund-{refund['refund_id']}"}, json.dumps(body).encode()), "Ozow refund")
+        return self._ozow_refund_result(data)
+
+    def refund_status(self, refund):
+        ref = urllib.parse.quote(refund["provider_ref"], safe="")
+        data = _json(*self.transport("GET", f"{self.base}/refunds/{ref}",
+                                     {"Authorization": f"Bearer {self._bearer('refunds')}"}), "Ozow refund status")
+        return self._ozow_refund_result(data)
+
+    def _ozow_refund_result(self, data):
+        status = str(data.get("status", "")).lower()
+        if not data.get("id"):
+            raise PaymentError("Ozow refund: no refund id in the response")
+        return {"provider_ref": data["id"], "status": self.OZOW_REFUND_STATES.get(status, "pending"),
+                "detail": status or "unknown"}
+
     def verify_webhook(self, headers, raw_body, url=None):
         """Svix signature, the five steps from Ozow's 'Verify a webhook signature'. True/False."""
         secret = self.env.get("OZOW_WEBHOOK_SECRET", "")
@@ -196,6 +230,7 @@ class PeachProvider(Provider):
     PEACH_CLIENT_ID, PEACH_CLIENT_SECRET, PEACH_MERCHANT_ID   Dashboard API credentials
     PEACH_ENTITY_ID                                           channel / entity id for Checkout
     PEACH_WEBHOOK_SECRET                                      optional; webhook signing secret
+    PEACH_SECRET_TOKEN                                        needed for refunds only; Checkout secret token
     PEACH_ENV                                                 'sandbox' (default) or 'live'
     PUBLIC_BASE_URL (shared)                                  must be an allowlisted domain: Peach checks Referer
     """
@@ -212,7 +247,7 @@ class PeachProvider(Provider):
     def hosts(self):
         return self.HOSTS.get(self.env.get("PEACH_ENV", "sandbox"), self.HOSTS["sandbox"])
 
-    def _fetch_token(self):
+    def _fetch_token(self, scope="payments"):
         body = json.dumps({"clientId": self.env["PEACH_CLIENT_ID"], "clientSecret": self.env["PEACH_CLIENT_SECRET"],
                            "merchantId": self.env["PEACH_MERCHANT_ID"]}).encode()
         data = _json(*self.transport("POST", f"{self.hosts[0]}/api/oauth/token",
@@ -257,6 +292,34 @@ class PeachProvider(Provider):
             return {"outcome": PENDING, "detail": code or "no result yet"}
         return {"outcome": FAILED, "detail": code}
 
+    # Refunds: Checkout refund endpoint, signed with the Checkout secret token (PEACH_SECRET_TOKEN):
+    # all parameters sorted by name, name+value concatenated, HMAC-SHA256 hex. The answer is final.
+    REFUND_HOSTS = {"sandbox": "https://testapi.peachpayments.com", "live": "https://api.peachpayments.com"}
+
+    @staticmethod
+    def signed_string(params):
+        return "".join(f"{k}{params[k]}" for k in sorted(params))
+
+    def refund(self, payment, refund):
+        secret = self.env.get("PEACH_SECRET_TOKEN")
+        if not secret:
+            raise PaymentError("Peach refund: PEACH_SECRET_TOKEN is not set")
+        if not payment.get("transaction_id"):
+            raise PaymentError("Peach refund: the payment has no transaction id")
+        params = {"authentication.entityId": self.env["PEACH_ENTITY_ID"], "amount": f"{refund['amount_cents'] / 100:.2f}",
+                  "currency": "ZAR", "paymentType": "RF", "id": payment["transaction_id"]}
+        params["signature"] = hmac.new(secret.encode(), self.signed_string(params).encode(), hashlib.sha256).hexdigest()
+        host = self.REFUND_HOSTS.get(self.env.get("PEACH_ENV", "sandbox"), self.REFUND_HOSTS["sandbox"])
+        data = _json(*self.transport("POST", f"{host}/v1/checkout/refund",
+                                     {"Content-Type": "application/x-www-form-urlencoded"},
+                                     urllib.parse.urlencode(params).encode()), "Peach refund")
+        code = str((data.get("result") or {}).get("code") or "")
+        ok = bool(self.SUCCESS.match(code)) and _cents(data.get("amount")) == refund["amount_cents"]
+        return {"provider_ref": data.get("id") or "", "status": "complete" if ok else "failed", "detail": code}
+
+    def refund_status(self, refund):
+        return {"provider_ref": refund["provider_ref"], "status": refund["status"], "detail": refund.get("detail")}
+
     def verify_webhook(self, headers, raw_body, url=None):
         """Peach webhook signing: hex HMAC-SHA256 of '{timestamp}.{webhook-id}.{url}.{raw body}'.
 
@@ -299,6 +362,12 @@ class DemoProvider(Provider):
 
     def fetch_status(self, payment):
         return {"outcome": self.outcomes.get(payment["provider_ref"], PENDING), "detail": "demo"}
+
+    def refund(self, payment, refund):
+        return {"provider_ref": "demo_rf_" + secrets.token_hex(6), "status": "complete", "detail": "demo: no money moved"}
+
+    def refund_status(self, refund):
+        return {"provider_ref": refund["provider_ref"], "status": refund["status"], "detail": refund.get("detail")}
 
     def verify_webhook(self, headers, raw_body, url=None):
         return False

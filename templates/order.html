@@ -5,8 +5,13 @@
 <section class="band narrow">
   <h1 class="page-title">Thank you</h1>
   <p class="lead">Order <strong>{{ order.order_id }}</strong> is saved and your pieces are held for you.</p>
-  {% if order.status == "paid" %}
-  <p class="payment-note"><strong>Status: paid.</strong> Your payment is confirmed. We'll be in touch about delivery.</p>
+  {% if order.status == "paid" and order.refunded >= order.total %}
+  <p class="payment-note"><strong>Status: refunded.</strong> R{{ "{:,.2f}".format(order.refunded) }} has been refunded.
+    It can take a few working days to reach your account.</p>
+  {% elif order.status == "paid" %}
+  <p class="payment-note"><strong>Status: paid.</strong> Your payment is confirmed. We'll be in touch about delivery.
+    {% if order.refunded %}R{{ "{:,.2f}".format(order.refunded) }} of it has been refunded.{% endif %}
+    {% if order.refund_in_progress %}A refund is being processed.{% endif %}</p>
   {% elif order.status == "awaiting_payment" and can_pay and payment_providers %}
   <div class="payment-note" data-pay data-order-id="{{ order.order_id }}">
     <p><strong>Status: awaiting payment.</strong> Choose how to pay. You'll be taken to the payment provider's

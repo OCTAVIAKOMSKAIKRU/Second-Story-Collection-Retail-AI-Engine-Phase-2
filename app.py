@@ -22,6 +22,7 @@ from store.catalog import ROOT, load_store
 from store.events import CLIENT_EVENT_TYPES, FRAMES, EventLog
 from store.knowledge import Assistant
 from store.orders import OrderBook, OrderError
+from store import refunds as refund_flow
 from store.payments import PaymentError, providers_from_env
 
 SESSION_COOKIE = "ss_sid"
@@ -255,6 +256,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         log("webhook_received", "06_Order", provider=provider_name)
         for payment in orders.open_payments(provider=provider_name, limit=20):
             check_payment(payment)
+        refund_flow.check(orders, {provider_name: provider}, events)  # e.g. Ozow's refund.complete
         return jsonify(status="ok")
 
     @app.get("/pay/demo/<ref>")
