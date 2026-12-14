@@ -3,10 +3,14 @@
 {% block body_attrs %}data-product-id="{{ item.id }}"{% endblock %}
 {% block main %}
 <section class="band product">
+  {% if item.photo %}
+  <img class="product-photo" src="{{ url_for('static', filename='img/items/' ~ item.photo) }}" alt="{{ item.photo_alt }}" width="900" height="900">
+  {% else %}
   <div class="product-art" aria-hidden="true">
     <span class="tile-cat">{{ item.category }}</span>
     <span class="product-art-name">{{ item.title }}</span>
   </div>
+  {% endif %}
   <div class="product-info">
     <p class="crumb"><a href="{{ url_for('shop', category=item.category) }}">{{ item.category }}</a></p>
     <h1>{{ item.title }}</h1>

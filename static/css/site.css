@@ -96,6 +96,8 @@ nav a[aria-current="page"], nav a:hover { border-bottom-color: var(--ink); color
 .grade-b { color: var(--clay); }
 .status { font-size: .85rem; font-style: italic; color: var(--clay); margin: .25rem 0 0; }
 .is-unavailable .tile-art { opacity: .55; }
+.tile-photo, .product-photo { display: block; width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; background: var(--linen); }
+.is-unavailable .tile-photo { opacity: .55; }
 
 .trust { display: grid; gap: 2rem; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); padding-left: max(1.5rem, calc((100% - var(--wrap)) / 2 + 1.5rem)); padding-right: max(1.5rem, calc((100% - var(--wrap)) / 2 + 1.5rem)); }
 .trust h3 { font: 400 1.5rem/1 var(--display); letter-spacing: .08em; }
@@ -134,6 +136,10 @@ legend { font-weight: 600; padding: 0 .4rem; }
 .checkout-form label.radio, .checkout-form label.check { flex-direction: row; align-items: flex-start; gap: .75rem; }
 .radio input, .check input { margin-top: .35rem; }
 .payment-note { background: var(--linen); padding: 1rem 1.25rem; }
+.pay-options { display: flex; flex-wrap: wrap; gap: .75rem; margin: 1rem 0; }
+.button-quiet { background: transparent; color: var(--ink); }
+.button-quiet:hover { background: var(--sage-1); color: var(--ink); border-color: var(--ink); }
+.small { font-size: .9rem; }
 .form-error { color: #8a2f1d; font-weight: 600; }
 input[aria-invalid="true"] { border-color: #8a2f1d; }
 

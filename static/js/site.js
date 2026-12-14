@@ -145,6 +145,32 @@
     });
   }
 
+  // ---- pay for an order ------------------------------------------------------------------
+  // The server creates the payment with the provider and answers with the provider's https page.
+  var pay = document.querySelector("[data-pay]");
+  if (pay) {
+    var payErr = pay.querySelector("[data-pay-error]");
+    pay.querySelectorAll("[data-provider]").forEach(function (b) {
+      b.addEventListener("click", function () {
+        var buttons = pay.querySelectorAll("[data-provider]");
+        buttons.forEach(function (x) { x.disabled = true; });
+        payErr.hidden = true;
+        post("/api/orders/" + encodeURIComponent(pay.getAttribute("data-order-id")) + "/pay",
+             { provider: b.getAttribute("data-provider") }).then(function (r) {
+          var url = r.body && r.body.redirect_url;
+          if (r.ok && url && (/^https:\/\//.test(url) || /^\/pay\/demo\//.test(url))) { window.location.assign(url); return; }
+          payErr.textContent = (r.body && r.body.message) || "We couldn't start the payment. Please try again.";
+          payErr.hidden = false;
+          buttons.forEach(function (x) { x.disabled = false; });
+        }).catch(function () {
+          payErr.textContent = "We couldn't reach the shop. Please try again.";
+          payErr.hidden = false;
+          buttons.forEach(function (x) { x.disabled = false; });
+        });
+      });
+    });
+  }
+
   // ---- assistant --------------------------------------------------------------------------
   var toggle = document.querySelector("[data-assistant-toggle]");
   var panel = document.getElementById("assistant-panel");

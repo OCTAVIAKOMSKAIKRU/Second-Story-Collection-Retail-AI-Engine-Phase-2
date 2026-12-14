@@ -4,7 +4,9 @@ only be sold once.
 - Prices and delivery fees come from the catalogue and store facts on the server, never from the browser.
 - An order and its item reservations are written in one transaction; a UNIQUE key on the
   reserved item makes a double sale impossible even if two people check out at the same moment.
-- Payment is NOT connected. Orders are stored as 'awaiting_payment', and the shop says so.
+- An order starts 'awaiting_payment'. It becomes 'paid' only through settle(), which is called with
+  the provider API's own answer (see store/payments.py), never with what a browser or webhook said.
+  settle() is idempotent: the same success twice changes nothing the second time.
 - Contact details are kept here only because they are needed to fulfil the order (POPIA purpose),
   with the consent time recorded. They never go into the event log.
 """
@@ -13,7 +15,7 @@ import re
 import secrets
 import sqlite3
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
@@ -44,6 +46,22 @@ CREATE TABLE IF NOT EXISTS reservations (
     order_id TEXT NOT NULL REFERENCES orders(order_id),
     reserved_at TEXT NOT NULL
 );
+-- One row per attempt to pay (a shopper may try Ozow, cancel, then pay by card).
+CREATE TABLE IF NOT EXISTS payments (
+    payment_id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id       TEXT NOT NULL REFERENCES orders(order_id),
+    provider       TEXT NOT NULL,
+    provider_ref   TEXT NOT NULL,
+    amount_cents   INTEGER NOT NULL CHECK (amount_cents > 0),
+    status         TEXT NOT NULL CHECK (status IN ('pending','paid','failed')),
+    detail         TEXT,
+    transaction_id TEXT,
+    created_at     TEXT NOT NULL,
+    updated_at     TEXT NOT NULL,
+    UNIQUE (provider, provider_ref)
+);
+-- At most one successful payment per order: a second success is a problem to look at, not revenue.
+CREATE UNIQUE INDEX IF NOT EXISTS one_paid_payment_per_order ON payments(order_id) WHERE status = 'paid';
 """
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -156,6 +174,87 @@ class OrderBook:
                 db.execute("ROLLBACK")
                 raise
         return {"order_id": order_id, **q}
+
+    # ---- payment ------------------------------------------------------------------------------
+
+    def payable(self, order_id, session_id):
+        """The order if this session placed it and it still awaits payment; else an OrderError."""
+        with closing(self._connect()) as db:
+            o = db.execute("SELECT order_id, status, total, session_id FROM orders WHERE order_id = ?",
+                           (order_id,)).fetchone()
+            attempts = db.execute("SELECT COUNT(*) FROM payments WHERE order_id = ?", (order_id,)).fetchone()[0]
+        if not o or not session_id or o["session_id"] != session_id:
+            raise OrderError("We couldn't find that order in this browser.", "order")
+        if o["status"] != "awaiting_payment":
+            raise OrderError("This order doesn't need payment.", "status")
+        return {"order_id": o["order_id"], "total": o["total"], "attempt": attempts + 1}
+
+    def is_owner(self, order_id, session_id):
+        with closing(self._connect()) as db:
+            o = db.execute("SELECT session_id FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+        return bool(o and session_id and o["session_id"] == session_id)
+
+    def add_payment(self, order_id, provider, provider_ref, amount_cents):
+        now = _now()
+        with closing(self._connect()) as db:
+            cur = db.execute("INSERT INTO payments (order_id, provider, provider_ref, amount_cents, status, "
+                             "created_at, updated_at) VALUES (?,?,?,?, 'pending', ?, ?)",
+                             (order_id, provider, provider_ref, amount_cents, now, now))
+            return cur.lastrowid
+
+    def open_payments(self, provider=None, order_id=None, limit=50, max_age_hours=48):
+        """Pending payments to check with their provider, newest first.
+
+        Older ones are left alone (a provider link expires long before then) and belong in the
+        team's manual reconciliation, so a stale row can't cost an API call on every webhook forever."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=max_age_hours)).isoformat(timespec="seconds")
+        sql = "SELECT * FROM payments WHERE status = 'pending' AND created_at >= ?"
+        args = [cutoff.replace("+00:00", "Z")]
+        if provider:
+            sql += " AND provider = ?"; args.append(provider)
+        if order_id:
+            sql += " AND order_id = ?"; args.append(order_id)
+        sql += " ORDER BY payment_id DESC LIMIT ?"; args.append(limit)
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(sql, args)]
+
+    def settle(self, payment_id, outcome, detail=None, transaction_id=None):
+        """Apply a provider-confirmed outcome. Returns 'paid', 'already_paid', 'pending', 'failed' or 'conflict'.
+
+        'paid' needs the payment amount to equal the order total, and the order to still await payment.
+        """
+        now = _now()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                p = db.execute("SELECT * FROM payments WHERE payment_id = ?", (payment_id,)).fetchone()
+                if p is None:
+                    raise OrderError("unknown payment", "payment")
+                if p["status"] == "paid":
+                    db.execute("COMMIT")
+                    return "already_paid"
+                o = db.execute("SELECT status, total FROM orders WHERE order_id = ?", (p["order_id"],)).fetchone()
+                if outcome == "paid":
+                    if o["status"] != "awaiting_payment" or p["amount_cents"] != o["total"] * 100:
+                        db.execute("UPDATE payments SET detail = ?, updated_at = ? WHERE payment_id = ?",
+                                   (f"conflict: order is {o['status']}", now, payment_id))
+                        db.execute("COMMIT")
+                        return "conflict"
+                    db.execute("UPDATE payments SET status = 'paid', detail = ?, transaction_id = ?, updated_at = ? "
+                               "WHERE payment_id = ?", (detail, transaction_id, now, payment_id))
+                    db.execute("UPDATE orders SET status = 'paid' WHERE order_id = ? AND status = 'awaiting_payment'",
+                               (p["order_id"],))
+                elif outcome == "failed":
+                    db.execute("UPDATE payments SET status = 'failed', detail = ?, updated_at = ? WHERE payment_id = ?",
+                               (detail, now, payment_id))
+                else:
+                    db.execute("UPDATE payments SET detail = ?, updated_at = ? WHERE payment_id = ?",
+                               (detail, now, payment_id))
+                db.execute("COMMIT")
+                return outcome
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
 
     def get_public(self, order_id):
         """Order summary without contact details, for the confirmation page."""

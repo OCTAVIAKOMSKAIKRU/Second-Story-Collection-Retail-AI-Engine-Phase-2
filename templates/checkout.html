@@ -30,7 +30,13 @@
         </label>
       </fieldset>
 
+      {% if payment_providers %}
+      <p class="payment-note"><strong>Payment.</strong> Place the order first; the next page lets you pay
+        ({% for p in payment_providers.values() %}{{ p.label }}{% if not loop.last %} or {% endif %}{% endfor %}).
+        The pieces are held for you meanwhile.</p>
+      {% else %}
       <p class="payment-note"><strong>Payment.</strong> {{ store.fact('payment').answer }} The pieces are held for you meanwhile.</p>
+      {% endif %}
       <p class="form-error" data-form-error role="alert" hidden></p>
       <button class="button" type="submit" data-place-order>Place order</button>
     </form>

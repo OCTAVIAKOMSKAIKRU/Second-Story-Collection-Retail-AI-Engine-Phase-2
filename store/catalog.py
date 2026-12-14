@@ -12,6 +12,8 @@ FACTS_PATH = os.path.join(ROOT, "data", "store_facts.json")
 
 REQUIRED = ("id", "title", "category", "grade", "price_zar", "condition_notes", "story", "status", "intake_date")
 STATUSES = {"available", "reserved", "sold"}
+PHOTO_DIR = os.path.join(ROOT, "static", "img", "items")
+PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".webp")
 
 
 class CatalogError(ValueError):
@@ -62,6 +64,26 @@ def check_catalog(raw, grades):
             problems.append(f"{where}: price must be a positive whole number of rand")
         if item["status"] not in STATUSES:
             problems.append(f"{where}: status {item['status']!r} not in {sorted(STATUSES)}")
+        if item.get("photo") is not None:
+            problems.extend(f"{where}: {p}" for p in check_photo(item))
+    return problems
+
+
+def check_photo(item):
+    """A listed photo must be the team's own picture of this exact piece, present, and described.
+
+    Photos copied from other shops' sites are not allowed: they are someone else's work, and they
+    would show a buyer a different object from the one-of-a-kind piece they are paying for."""
+    problems = []
+    name = item.get("photo")
+    if not isinstance(name, str) or os.path.basename(name) != name or not name.lower().endswith(PHOTO_TYPES):
+        return [f"photo must be a file name in static/img/items ending in {', '.join(PHOTO_TYPES)}"]
+    if not os.path.isfile(os.path.join(PHOTO_DIR, name)):
+        problems.append(f"photo {name} not found in static/img/items")
+    if item.get("photo_source") != "own":
+        problems.append("photo_source must be 'own' (taken by the team, of this piece)")
+    if not str(item.get("photo_alt") or "").strip():
+        problems.append("photo_alt (a short description for screen readers) is required")
     return problems
 
 
