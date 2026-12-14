@@ -37,8 +37,10 @@ Brand, type and palette follow Kamo's Figma files.
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 .venv/bin/python app.py            # http://127.0.0.1:5000
-.venv/bin/python -m pytest -q      # 65 tests
+.venv/bin/python -m pytest -q      # 94 tests
 .venv/bin/python scripts/events_report.py   # validate, balance and reconcile the event log
+.venv/bin/python scripts/validate_local.py  # one-command check of the whole build (Windows: .venv\Scripts\python)
+PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
 ```
 
 | Part | Where | Standard |
@@ -49,8 +51,10 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirement
 | Orders: server-side prices, one-sale-per-item guard, consent recorded | `store/orders.py` | S2, S6 |
 | Event log: session, frame, model version; no personal data | `store/events.py`, `store/privacy.py` | S3, S6 |
 | Pipeline: quarantine, balanced ledger, monitors, question→order link, order reconciliation | `scripts/events_report.py` | S2–S4, S7 |
+| Payments: Ozow (Pay by bank) and Peach Payments (card); paid only on the provider API's confirmation | `store/payments.py`, `docs/payments/PAYMENTS.md` | S2, S7, S12 |
+| Item photos: the team's own only, gated | `static/img/items/README.md` | S13 |
 
-**Not real yet:** the catalogue is synthetic sample data; online payment isn't connected (orders are saved as
-"awaiting payment"); delivery, grading and warranty facts are drafts awaiting owner confirmation; the returns policy
+**Not real yet:** the catalogue is synthetic sample data; payment is built for Ozow and Peach Payments but has
+not been run against either sandbox (no merchant account yet; see `docs/payments/PAYMENTS.md`); delivery, grading and warranty facts are drafts awaiting owner confirmation; the returns policy
 isn't written. The site says all of this to shoppers. `POST /chat` keeps the Phase 2 contract, so `simulate_ux.py`
 still works. The Phase 2 TFLearn model (`main.py`) is kept for reference but the shop doesn't need it.

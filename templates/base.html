@@ -13,7 +13,7 @@
   <a class="skip" href="#main">Skip to content</a>
   {% if store.synthetic %}
   <div class="demo-note" role="note">
-    Demo store: the items are sample data and online payment isn't connected yet.
+    Demo store: the items are sample data{% if payment_providers.get('ozow') or payment_providers.get('peach') %} and payment goes through the connected provider; check which environment the shop is set to before paying{% elif payment_providers.get('demo') %} and payment is simulated: no money moves{% else %} and online payment isn't connected yet{% endif %}.
     <a href="{{ url_for('policies') }}">What's confirmed</a>
   </div>
   {% endif %}

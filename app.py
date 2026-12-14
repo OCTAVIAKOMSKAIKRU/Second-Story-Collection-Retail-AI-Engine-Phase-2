@@ -7,30 +7,35 @@ Settings (environment variables, all optional):
   EVENTS_DIR        folder for the event log           (default data/events)
   WHATSAPP_NUMBER   team number for assistant handoffs (digits, e.g. 27821234567); unset = no link
   ALLOWED_ORIGINS   comma-separated origins allowed to call /chat cross-site (e.g. a Figma prototype)
+  PUBLIC_BASE_URL   the shop's public https address, used for payment return and webhook URLs
+  Payment providers: see store/payments.py and docs/payments/PAYMENTS.md (OZOW_*, PEACH_*, PAYMENTS_DEMO).
 
 Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, context_echo}.
 """
 import os
 import secrets
 
-from flask import Flask, abort, g, jsonify, render_template, request
+from flask import Flask, abort, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
 
 from store.catalog import ROOT, load_store
 from store.events import CLIENT_EVENT_TYPES, FRAMES, EventLog
 from store.knowledge import Assistant
 from store.orders import OrderBook, OrderError
+from store.payments import PaymentError, providers_from_env
 
 SESSION_COOKIE = "ss_sid"
 
 
-def create_app(store_db=None, events_dir=None, whatsapp_number=None):
+def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None):
     app = Flask(__name__)
     store = load_store()  # fails loudly if a catalogue gate fails
     assistant = Assistant(store, whatsapp_number if whatsapp_number is not None else os.getenv("WHATSAPP_NUMBER"))
     orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
-    app.config.update(STORE=store, ASSISTANT=assistant, ORDERS=orders, EVENTS=events, JSON_SORT_KEYS=False)
+    providers = payment_providers if payment_providers is not None else providers_from_env()
+    app.config.update(STORE=store, ASSISTANT=assistant, ORDERS=orders, EVENTS=events, PAYMENTS=providers,
+                      JSON_SORT_KEYS=False)
 
     origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
     if origins:  # Phase 2 allowed every origin; now only those named
@@ -59,7 +64,9 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None):
 
     @app.after_request
     def finish(resp):
-        if g.get("new_sid"):
+        # Peach returns the shopper with a cross-site POST, which (SameSite=Lax) arrives without our
+        # cookie; minting one there would overwrite the shopper's session. Webhooks have no session.
+        if g.get("new_sid") and request.endpoint not in ("pay_return", "webhook"):
             resp.set_cookie(SESSION_COOKIE, g.sid, max_age=60 * 60 * 24 * 30,
                             httponly=True, samesite="Lax", secure=request.is_secure)
         resp.headers.setdefault("Content-Security-Policy",
@@ -71,7 +78,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None):
 
     @app.context_processor
     def shared():
-        return {"store": store, "availability": orders.availability}
+        return {"store": store, "availability": orders.availability, "payment_providers": providers}
 
     def item_view(item):
         return {**item, "grade_info": store.grades[item["grade"]], "availability": orders.availability(item["id"])}
@@ -118,7 +125,9 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None):
         o = orders.get_public(order_id)
         if not o:
             abort(404)
-        return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]])
+        owner = orders.is_owner(order_id, session_id())
+        return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]],
+                               can_pay=owner and o["status"] == "awaiting_payment")
 
     @app.get("/about")
     def about():
@@ -171,6 +180,101 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None):
         item_id = data.get("item_id") if data.get("item_id") in store.items else None
         log(etype, frame, item_id=item_id)
         return jsonify(status="success")
+
+    # ---- payment ----------------------------------------------------------------------------
+    # Return redirects and webhooks are untrusted: they only make us ask the provider's API.
+
+    def public_url(provider, path):
+        # Real providers require PUBLIC_BASE_URL, so a URL sent to them never comes from the request's
+        # Host header. Only the demo (same-site, relative redirects) falls back to the request.
+        base = provider.env.get("PUBLIC_BASE_URL") or request.host_url
+        return base.rstrip("/") + path
+
+    def check_payment(payment):
+        provider = providers.get(payment["provider"])
+        if provider is None:
+            return "pending"
+        try:
+            result = provider.fetch_status(payment)
+        except PaymentError as e:
+            app.logger.warning("payment status check failed: %s", e)
+            return "pending"
+        settled = orders.settle(payment["payment_id"], result["outcome"], result.get("detail"),
+                                result.get("transaction_id"))
+        log("payment_checked", "06_Order", order_id=payment["order_id"], provider=payment["provider"],
+            outcome=settled, value_zar=payment["amount_cents"] // 100)
+        if settled == "conflict":
+            app.logger.error("payment %s for %s confirmed but could not be applied; needs a person",
+                             payment["payment_id"], payment["order_id"])
+        return settled
+
+    @app.post("/api/orders/<order_id>/pay")
+    def api_pay(order_id):
+        if not same_origin():
+            return jsonify(status="error", message="Cross-site request refused"), 403
+        data = request.get_json(silent=True) or {}
+        provider = providers.get(data.get("provider"))
+        if provider is None:
+            return jsonify(status="error", message="That payment option isn't available."), 400
+        try:
+            order = orders.payable(order_id, session_id())
+        except OrderError as e:
+            return jsonify(status="error", message=str(e)), 404 if e.field == "order" else 400
+        # Peach signs notificationUrl deliveries like Dashboard webhooks. Ozow's notifyUrl uses its older
+        # hash format, which this shop does not verify, so Ozow is told through its Dashboard webhook only.
+        notify = public_url(provider, "/webhooks/peach") if provider.name == "peach" else None
+        try:
+            created = provider.create(order, public_url(provider, f"/pay/return/{order_id}"), notify)
+        except PaymentError as e:
+            app.logger.warning("payment create failed: %s", e)
+            return jsonify(status="error", message="We couldn't start the payment. Please try again shortly."), 502
+        orders.add_payment(order_id, provider.name, created["provider_ref"], order["total"] * 100)
+        log("payment_started", "06_Order", order_id=order_id, provider=provider.name, value_zar=order["total"])
+        return jsonify(status="success", redirect_url=created["redirect_url"])
+
+    @app.route("/pay/return/<order_id>", methods=["GET", "POST"])
+    def pay_return(order_id):
+        # Peach returns with a POST; Ozow with a GET. Neither is believed: we ask the API.
+        if orders.get_public(order_id) is None:
+            abort(404)
+        for payment in orders.open_payments(order_id=order_id, limit=5):
+            check_payment(payment)
+        return redirect(f"/order/{order_id}", code=303)
+
+    @app.post("/webhooks/<provider_name>")
+    def webhook(provider_name):
+        provider = providers.get(provider_name)
+        if provider is None or provider_name == "demo":
+            abort(404)
+        raw = request.get_data(cache=False)  # verify the exact bytes, before any parsing
+        headers = {k.lower(): v for k, v in request.headers.items()}
+        if not provider.verify_webhook(headers, raw, public_url(provider, f"/webhooks/{provider_name}")):
+            log("webhook_rejected", "06_Order", provider=provider_name)
+            app.logger.warning("rejected %s webhook: signature did not verify", provider_name)  # alert on this
+            return jsonify(status="error"), 401
+        log("webhook_received", "06_Order", provider=provider_name)
+        for payment in orders.open_payments(provider=provider_name, limit=20):
+            check_payment(payment)
+        return jsonify(status="ok")
+
+    @app.get("/pay/demo/<ref>")
+    def demo_pay_page(ref):
+        demo = providers.get("demo")
+        if demo is None or ref not in demo.outcomes:
+            abort(404)
+        return render_template("demo_pay.html", frame="06_Order", ref=ref)
+
+    @app.post("/pay/demo/<ref>")
+    def demo_pay(ref):
+        demo = providers.get("demo")
+        if demo is None or ref not in demo.outcomes or not same_origin():
+            abort(404)
+        outcome = request.form.get("outcome")
+        demo.outcomes[ref] = "paid" if outcome == "paid" else "failed"
+        payment = next((p for p in orders.open_payments(provider="demo") if p["provider_ref"] == ref), None)
+        if payment is None:
+            abort(404)
+        return redirect(f"/pay/return/{payment['order_id']}", code=303)
 
     @app.post("/chat")
     def chat():

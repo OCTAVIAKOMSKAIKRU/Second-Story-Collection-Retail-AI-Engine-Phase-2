@@ -51,3 +51,13 @@ def test_scrub_removes_personal_data(raw, leaked):
 def test_scrub_keeps_ordinary_text_and_trims():
     assert scrub("Is the  microwave   scratched?") == "Is the microwave scratched?"
     assert len(scrub("x" * 1000)) == 200
+
+
+def test_photo_gate():
+    from store.catalog import check_photo
+    good = {"photo": "README.md", "photo_source": "own", "photo_alt": "x"}
+    assert any("ending in" in p for p in check_photo(good))                      # not an image type
+    assert any("not found" in p for p in check_photo({**good, "photo": "nope.jpg"}))
+    assert any("'own'" in p for p in check_photo({**good, "photo": "nope.jpg", "photo_source": "retailer site"}))
+    assert any("photo_alt" in p for p in check_photo({**good, "photo": "nope.jpg", "photo_alt": " "}))
+    assert any("file name" in p for p in check_photo({**good, "photo": "../../app.py"}))

@@ -5,7 +5,28 @@
 <section class="band narrow">
   <h1 class="page-title">Thank you</h1>
   <p class="lead">Order <strong>{{ order.order_id }}</strong> is saved and your pieces are held for you.</p>
-  <p class="payment-note"><strong>Status: awaiting payment.</strong> Online payment isn't connected yet; our team will contact you to arrange it.</p>
+  {% if order.status == "paid" %}
+  <p class="payment-note"><strong>Status: paid.</strong> Your payment is confirmed. We'll be in touch about delivery.</p>
+  {% elif order.status == "awaiting_payment" and can_pay and payment_providers %}
+  <div class="payment-note" data-pay data-order-id="{{ order.order_id }}">
+    <p><strong>Status: awaiting payment.</strong> Choose how to pay. You'll be taken to the payment provider's
+      secure page and brought back here afterwards.</p>
+    <p class="pay-options">
+      {% for p in payment_providers.values() %}
+      <button class="button" type="button" data-provider="{{ p.name }}">{{ p.label }}</button>
+      {% endfor %}
+    </p>
+    <p class="small">If you've just paid and this still says awaiting payment, give it a minute and refresh:
+      we only mark an order paid once the payment provider confirms it to us directly.</p>
+    <p class="form-error" data-pay-error role="alert" hidden></p>
+  </div>
+  {% elif order.status == "awaiting_payment" %}
+  <p class="payment-note"><strong>Status: awaiting payment.</strong>
+    {% if payment_providers %}Payment can be made from the browser that placed the order, or our team will contact you.
+    {% else %}Online payment isn't connected yet; our team will contact you to arrange it.{% endif %}</p>
+  {% else %}
+  <p class="payment-note"><strong>Status: {{ order.status | replace("_", " ") }}.</strong></p>
+  {% endif %}
   <table class="lines">
     <tbody>
       {% for l in order.lines %}
