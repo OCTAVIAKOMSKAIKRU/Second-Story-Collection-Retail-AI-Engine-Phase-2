@@ -9,15 +9,23 @@ Settings (environment variables, all optional):
   ALLOWED_ORIGINS   comma-separated origins allowed to call /chat cross-site (e.g. a Figma prototype)
   PUBLIC_BASE_URL   the shop's public https address, used for payment return and webhook URLs
   Payment providers: see store/payments.py and docs/payments/PAYMENTS.md (OZOW_*, PEACH_*, PAYMENTS_DEMO).
+  Alerts by email:   see store/alerts.py and docs/alerts/ALERTS.md (ALERT_*, ALERTS_DIR).
+  OPS_KEY           staff key for /ops/alerts from another computer; unset = that page opens only on this computer
 
 Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, context_echo}.
 """
+import hashlib
+import hmac
 import os
 import secrets
+import sys
+import threading
+import time
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
 
+from store.alerts import RULES, notifier_from_env
 from store.catalog import ROOT, load_store
 from store.events import CLIENT_EVENT_TYPES, FRAMES, EventLog
 from store.knowledge import Assistant
@@ -25,17 +33,29 @@ from store.orders import OrderBook, OrderError
 from store.payments import PaymentError, providers_from_env
 
 SESSION_COOKIE = "ss_sid"
+OPS_COOKIE = "ss_ops"
+OPS_MAX_FAILURES, OPS_LOCKOUT_SECONDS = 5, 15 * 60
+FORWARDING_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP")
+TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is echoed into the page
+    "sent": "Test email sent. Check both inboxes, and the spam folder the first time.",
+    "not_configured": "Not sent: finish steps 1 and 2 first.",
+    "login_refused": "Gmail refused the login. Check ALERT_SMTP_USER and that ALERT_SMTP_PASSWORD is an app password.",
+    "recipient_refused": "Gmail refused a recipient address. Check ALERT_TO.",
+    "cannot_connect": "Couldn't reach Gmail. Check this computer's internet connection or firewall.",
+    "smtp_error": "Gmail returned an error. Try again in a minute.",
+}
 
 
-def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None):
+def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None, alert_notifier=None):
     app = Flask(__name__)
     store = load_store()  # fails loudly if a catalogue gate fails
     assistant = Assistant(store, whatsapp_number if whatsapp_number is not None else os.getenv("WHATSAPP_NUMBER"))
     orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
     providers = payment_providers if payment_providers is not None else providers_from_env()
+    alerts = alert_notifier if alert_notifier is not None else notifier_from_env(ROOT)
     app.config.update(STORE=store, ASSISTANT=assistant, ORDERS=orders, EVENTS=events, PAYMENTS=providers,
-                      JSON_SORT_KEYS=False)
+                      ALERTS=alerts, JSON_SORT_KEYS=False)
 
     origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
     if origins:  # Phase 2 allowed every origin; now only those named
@@ -206,6 +226,10 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if settled == "conflict":
             app.logger.error("payment %s for %s confirmed but could not be applied; needs a person",
                              payment["payment_id"], payment["order_id"])
+            alerts.raise_alert("payment_conflict", f"Order {payment['order_id']}: {payment['provider']} payment "
+                               "confirmed but not applied", {"order_id": payment["order_id"],
+                                                             "provider": payment["provider"],
+                                                             "amount_zar": payment["amount_cents"] / 100})
         return settled
 
     @app.post("/api/orders/<order_id>/pay")
@@ -250,7 +274,9 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         headers = {k.lower(): v for k, v in request.headers.items()}
         if not provider.verify_webhook(headers, raw, public_url(provider, f"/webhooks/{provider_name}")):
             log("webhook_rejected", "06_Order", provider=provider_name)
-            app.logger.warning("rejected %s webhook: signature did not verify", provider_name)  # alert on this
+            app.logger.warning("rejected %s webhook: signature did not verify", provider_name)
+            alerts.raise_alert("webhook_rejected", f"A {provider_name} notification failed its signature check",
+                               {"provider": provider_name})
             return jsonify(status="error"), 401
         log("webhook_received", "06_Order", provider=provider_name)
         for payment in orders.open_payments(provider=provider_name, limit=20):
@@ -275,6 +301,87 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if payment is None:
             abort(404)
         return redirect(f"/pay/return/{payment['order_id']}", code=303)
+
+    # ---- staff: alert onboarding ------------------------------------------------------------
+    # Open on the computer running the shop, or from elsewhere with OPS_KEY. Secrets are never
+    # entered or shown here: the page reads which settings exist and can send a test email.
+
+    failures, failures_lock = {}, threading.Lock()
+
+    def is_local():
+        return request.remote_addr in ("127.0.0.1", "::1") and not any(h in request.headers for h in FORWARDING_HEADERS)
+
+    def ops_token(key):
+        return hmac.new(key.encode(), b"second-story-ops-v1", hashlib.sha256).hexdigest()
+
+    def ops_allowed():
+        if is_local():
+            return True
+        key = os.getenv("OPS_KEY")
+        cookie = request.cookies.get(OPS_COOKIE, "")
+        return bool(key and cookie and hmac.compare_digest(cookie, ops_token(key)))
+
+    def locked_out(addr):
+        with failures_lock:
+            times = [t for t in failures.get(addr, []) if time.time() - t < OPS_LOCKOUT_SECONDS]
+            failures[addr] = times
+            return len(times) >= OPS_MAX_FAILURES
+
+    def onboarding_steps():
+        status = alerts.config.status()
+        last_test = alerts.last_test()
+        tested = bool(last_test and last_test.get("outcome") == "sent")
+        done = [status["recipients"] != [] and not status["invalid_recipients"],
+                bool(status["sender"]) and status["password_set"], None, tested]
+        done[2] = done[0] and done[1]  # step 3 is a review: done once there is someone to send to, and a sender
+        current = next((i for i, d in enumerate(done) if not d), len(done))
+        return status, last_test, done, current
+
+    @app.get("/ops/alerts")
+    def ops_alerts():
+        if not ops_allowed():
+            if not os.getenv("OPS_KEY"):
+                abort(404)
+            return render_template("ops_login.html", frame="ops", locked=locked_out(request.remote_addr)), 401
+        status, last_test, done, current = onboarding_steps()
+        message = TEST_MESSAGES.get(request.args.get("test", ""))
+        by_category = {}
+        for rule_id, rule in RULES.items():
+            by_category.setdefault(rule.category, []).append((rule_id, rule))
+        resp = app.make_response(render_template(
+            "ops_alerts.html", frame="ops", status=status, last_test=last_test, done=done, current=current,
+            message=message, message_ok=request.args.get("test") == "sent", rules=by_category,
+            recent=alerts.recent(15), show_paths=is_local(), python=sys.executable, root=ROOT))
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    @app.post("/ops/login")
+    def ops_login():
+        key = os.getenv("OPS_KEY")
+        if not key or not same_origin():
+            abort(404)
+        addr = request.remote_addr
+        if locked_out(addr):
+            return render_template("ops_login.html", frame="ops", locked=True), 429
+        if not hmac.compare_digest(request.form.get("key", "").encode(), key.encode()):
+            with failures_lock:
+                failures.setdefault(addr, []).append(time.time())
+            if locked_out(addr):
+                alerts.raise_alert("ops_access_denied", f"{OPS_MAX_FAILURES} wrong staff keys in 15 minutes; locked out",
+                                   {"attempts": OPS_MAX_FAILURES})
+            return render_template("ops_login.html", frame="ops", wrong=True, locked=locked_out(addr)), 401
+        resp = redirect("/ops/alerts", code=303)
+        resp.set_cookie(OPS_COOKIE, ops_token(key), max_age=12 * 60 * 60, httponly=True, samesite="Strict",
+                        secure=request.is_secure, path="/ops")
+        return resp
+
+    @app.post("/ops/alerts/test")
+    def ops_alerts_test():
+        if not ops_allowed() or not same_origin():
+            abort(404)
+        result = alerts.send_test(who="the staff alerts page")  # synchronous: the person waits for the answer
+        return redirect(f"/ops/alerts?test={result['outcome']}#step-4", code=303)
 
     @app.post("/chat")
     def chat():
