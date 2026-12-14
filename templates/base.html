@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en-ZA">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Second Story Collective{% endblock %}</title>
+  <meta name="description" content="Pre-loved home pieces, clothing and appliances: graded honestly, every one a single item. Woodstock, Cape Town.">
+  <link rel="preload" href="{{ url_for('static', filename='fonts/raleway-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
+  <script src="{{ url_for('static', filename='js/site.js') }}" defer></script>
+</head>
+<body data-frame="{{ frame }}" {% block body_attrs %}{% endblock %}>
+  <a class="skip" href="#main">Skip to content</a>
+  {% if store.synthetic %}
+  <div class="demo-note" role="note">
+    Demo store: the items are sample data and online payment isn't connected yet.
+    <a href="{{ url_for('policies') }}">What's confirmed</a>
+  </div>
+  {% endif %}
+  <header class="site-header">
+    <a class="brand" href="{{ url_for('home') }}" aria-label="The Second Story Collective, home">
+      <span class="brand-word">The Second Story</span>
+      <span class="brand-sub">collective</span>
+    </a>
+    <nav aria-label="Main">
+      <a href="{{ url_for('shop') }}" {% if frame == '02_Shop' %}aria-current="page"{% endif %}>Shop</a>
+      <a href="{{ url_for('about') }}" {% if frame == '07_About' %}aria-current="page"{% endif %}>Our story</a>
+      <a href="{{ url_for('policies') }}" {% if frame == '08_Policies' %}aria-current="page"{% endif %}>Delivery &amp; grading</a>
+      <a class="cart-link" href="{{ url_for('cart') }}">Cart <span class="cart-count" data-cart-count aria-live="polite">0</span></a>
+    </nav>
+  </header>
+
+  <main id="main">{% block main %}{% endblock %}</main>
+
+  <footer class="site-footer">
+    <div>
+      <p class="footer-word">The Second Story</p>
+      <p class="tagline">Every item has a story to tell.</p>
+    </div>
+    <div>
+      <p>Woodstock, Cape Town</p>
+      <p><a href="{{ url_for('policies') }}">Delivery, grading &amp; warranty</a></p>
+    </div>
+    <p class="footer-small">Part of The Second Story: building systems that empower creators, homeowners and learners.</p>
+  </footer>
+
+  <aside class="assistant" data-assistant aria-label="Shop assistant">
+    <button class="assistant-toggle" type="button" aria-expanded="false" aria-controls="assistant-panel" data-assistant-toggle>
+      Ask about a piece
+    </button>
+    <div class="assistant-panel" id="assistant-panel" hidden>
+      <div class="assistant-head">
+        <p class="assistant-title">Shop assistant</p>
+        <p class="assistant-note">Answers come from our listings and store policies. If I'm not sure, I'll say so.</p>
+      </div>
+      <ol class="assistant-log" data-assistant-log aria-live="polite"></ol>
+      <form class="assistant-form" data-assistant-form>
+        <label class="sr-only" for="assistant-input">Your question</label>
+        <input id="assistant-input" name="message" maxlength="500" autocomplete="off"
+               placeholder="{% if frame == '03_Product' %}Is it scratched? How big is it?{% else %}Do you deliver to Durban?{% endif %}" required>
+        <button type="submit">Ask</button>
+      </form>
+    </div>
+  </aside>
+</body>
+</html>

@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Order {{ order.order_id }} · Second Story Collective{% endblock %}
+{% block body_attrs %}data-order-placed="{{ order.order_id }}"{% endblock %}
+{% block main %}
+<section class="band narrow">
+  <h1 class="page-title">Thank you</h1>
+  <p class="lead">Order <strong>{{ order.order_id }}</strong> is saved and your pieces are held for you.</p>
+  <p class="payment-note"><strong>Status: awaiting payment.</strong> Online payment isn't connected yet; our team will contact you to arrange it.</p>
+  <table class="lines">
+    <tbody>
+      {% for l in order.lines %}
+      <tr><td>{{ l.title }}</td><td class="num">R{{ "{:,}".format(l.price_zar) }}</td></tr>
+      {% endfor %}
+      <tr><td>{{ delivery.label }}</td><td class="num">{% if order.delivery_fee %}R{{ order.delivery_fee }}{% else %}Free{% endif %}</td></tr>
+      <tr class="total"><td>Total</td><td class="num">R{{ "{:,}".format(order.total) }}</td></tr>
+    </tbody>
+  </table>
+  <a class="button" href="{{ url_for('shop') }}">Keep browsing</a>
+</section>
+{% endblock %}

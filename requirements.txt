@@ -1,0 +1,4 @@
+# Shop + assistant runtime. Run: python app.py
+# The Phase 2 intent model (main.py: TensorFlow/TFLearn/NLTK) is not needed to run the shop.
+flask>=3.0,<4
+flask-cors>=4.0,<7
