@@ -116,8 +116,37 @@ wrong keys in 15 minutes lock that address out and send an urgent alert.
 | Logged: alerts not set up | Finish steps 1 and 2, then open a new window and restart the shop. |
 | No digest this morning | Check Task Scheduler: the laptop may have been off, or the task disabled. |
 
+## Weekly operations report
+
+Every Monday morning, one email covers the week before (Monday to Sunday, South African time):
+- **Sales:** net takings, paid orders and refunds, compared with the week before.
+- **Stock:** sell-through, days to sell, stock by age with price-review candidates, Grade A vs B, and category.
+- **Delivery and payments:** the PAXI, Postnet, Courier Guy and Woodstock mix, and payment success by provider.
+- **Shoppers:** the funnel from visit to order, and how the assistant did.
+
+The staff page <http://127.0.0.1:5000/ops/report> shows the same report for any week, plus the assistant's top
+unanswered questions. Email leaves those out because they're shoppers' own words. Definitions are at the top of
+`store/reporting.py`. The report opens the orders database read-only.
+
+```powershell
+.venv\Scripts\python scripts\ops_report.py                 # last complete week, printed
+.venv\Scripts\python scripts\ops_report.py --week 2026-12-09
+.venv\Scripts\python scripts\ops_report.py --email         # send it to ALERT_TO
+```
+
+Schedule it beside the alert checks (same `$py` and `$dir` as above):
+
+```powershell
+$monday = New-ScheduledTaskTrigger -Weekly -DaysOfWeek Monday -At 7:45am
+$run = New-ScheduledTaskAction -Execute $py -Argument "scripts\ops_report.py --email" -WorkingDirectory $dir
+Register-ScheduledTask -TaskName "Second Story weekly report" -Action $run -Trigger $monday
+```
+
+Like the data checks, it reads data on the computer running the shop, so GitHub Actions doesn't run it.
+
 ## Not built yet
 
 - A Notion "Shop alerts" database for triage (New, Investigating, Resolved, owner): planned as a second
   channel in a follow-up.
-- The weekly operations report, and fulfilment and returns data (steps 2 and 3 of the plan).
+- Fulfilment data (dispatched and delivered dates) for delivery times (step 3 of the plan). Refunds now come
+  from the refund flow; a returns policy is still unwritten.
