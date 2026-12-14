@@ -1,0 +1,21 @@
+{# One product card. Expects `i` from item_view(). #}
+<article class="tile {% if i.availability != 'available' %}is-unavailable{% endif %}">
+  <a class="tile-link" href="{{ url_for('item', item_id=i.id) }}">
+    {% if i.photo %}
+    <img class="tile-photo" src="{{ url_for('static', filename='img/items/' ~ i.photo) }}" alt="{{ i.photo_alt }}" loading="lazy" width="600" height="600">
+    {% else %}
+    <div class="tile-art" aria-hidden="true">
+      <span class="tile-cat">{{ i.category }}</span>
+      <span class="tile-name">{{ i.title }}</span>
+    </div>
+    {% endif %}
+    <div class="tile-body">
+      <h3 class="tile-title">{{ i.title }}</h3>
+      <p class="tile-meta">
+        <span class="grade grade-{{ i.grade|lower }}">Grade {{ i.grade }} · {{ i.grade_info.label }}</span>
+        <span class="price">R{{ "{:,}".format(i.price_zar) }}</span>
+      </p>
+      {% if i.availability != 'available' %}<p class="status">{{ i.availability|capitalize }}</p>{% endif %}
+    </div>
+  </a>
+</article>
