@@ -54,6 +54,31 @@ def test_condition_question_on_product_page_uses_that_item(bot):
     assert r["sources"] == ["item:SSC-0005", "fact:grading"]
 
 
+@pytest.mark.parametrize("question", [
+    "does the microwave have any marks?",  # the item's own listing outranks the grading fact
+    "is it damaged",                       # "damaged" must match the grading keyword "damage"
+    "does it have any marks?",
+])
+def test_condition_words_on_product_page_answer_with_that_items_notes(bot, question):
+    r = bot.answer(question, frame="03_Product", product_id="SSC-0005")
+    assert r["handoff"] is False
+    assert r["sources"] == ["item:SSC-0005", "fact:grading"]
+    assert bot.store.items["SSC-0005"]["condition_notes"] in r["reply"]
+    assert r["confidence"] > 0
+
+
+def test_condition_question_about_another_item_is_not_answered_as_this_one(bot):
+    r = bot.answer("does the chair have any marks?", frame="03_Product", product_id="SSC-0005")
+    assert "item:SSC-0005" not in r["sources"]
+    assert "item:SSC-0001" in r["sources"]
+
+
+@pytest.mark.parametrize("question", ["Do you sell car tires?", "laptop", "what is the weather"])
+def test_off_catalogue_questions_hand_off_on_product_page_too(bot, question):
+    r = bot.answer(question, frame="03_Product", product_id="SSC-0005")
+    assert r["handoff"] is True and r["sources"] == []
+
+
 def test_phase2_product_meta_contract_still_works(bot):
     r = bot.answer("Is it scratched?", frame="03_Product", product_meta={"name": "Samsung Microwave", "grade": "B"})
     assert "Grade B (Good)" in r["reply"]
@@ -76,3 +101,5 @@ def test_every_answer_carries_the_knowledge_version(bot):
 def test_stemming_is_predictable():
     assert tokens("kettles") == tokens("kettle")
     assert tokens("scratched") == ["scratch"]
+    assert tokens("damaged") == tokens("damage") == tokens("damages")
+    assert tokens("care") == ["care"]  # short words keep their "e", so "care" never matches "car"

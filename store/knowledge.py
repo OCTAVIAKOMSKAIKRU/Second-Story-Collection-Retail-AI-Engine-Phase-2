@@ -38,18 +38,24 @@ _WORD = re.compile(r"[a-z0-9]+")
 
 
 def _stem(w):
-    """Light, predictable stemming: plurals and -ing/-ed only."""
+    """Light, predictable stemming: plurals and -ing/-ed, then a trailing "e" on longer stems,
+    so "damage", "damaged" and "damages" all become "damag"."""
     if len(w) <= 3:
         return w
     if w.endswith("ies") and len(w) > 4:
         return w[:-3] + "y"
     if w.endswith(("sses", "xes", "ches", "shes", "zes")):
-        return w[:-2]
-    if w.endswith("s") and not w.endswith(("ss", "us", "is")):
-        return w[:-1]
-    for suffix in ("ing", "ed"):
-        if len(w) > len(suffix) + 3 and w.endswith(suffix):
-            return w[: -len(suffix)]
+        w = w[:-2]
+    elif w.endswith("s") and not w.endswith(("ss", "us", "is")):
+        w = w[:-1]
+    else:
+        for suffix in ("ing", "ed"):
+            if len(w) > len(suffix) + 3 and w.endswith(suffix):
+                w = w[: -len(suffix)]
+                break
+    # Only stems of 5+ letters lose the "e", so short words such as "care" never become "car".
+    if len(w) > 4 and w.endswith("e") and not w.endswith("ee"):
+        w = w[:-1]
     return w
 
 
@@ -82,6 +88,8 @@ class Assistant:
         self.idf = {t: math.log((1 + n) / (1 + c)) + 1 for t, c in df.items()}
         self.vectors = [self._vec(tf) for _, _, tf in self.docs]
         self.facts = {f["id"]: f for f in store.facts["facts"]}
+        grading = self.facts.get("grading")
+        self.condition_terms = set(tokens(grading["keywords"])) if grading else set()
 
     @staticmethod
     def _load_patterns():
@@ -146,16 +154,25 @@ class Assistant:
             return self._handoff(0.0)
 
         top_fact = next(((d, s) for k, d, s in hits if k == "fact"), (None, 0.0))
+        top_item = next(((d, s) for k, d, s in hits if k == "item"), (None, 0.0))
         item_hits = [(d, s) for k, d, s in hits if k == "item" and s >= ITEM_MIN_SCORE]
         best_kind, best_id, best_score = hits[0]
 
-        # On a product page, condition questions are answered about THIS item.
-        if top_fact[0] == "grading" and top_fact[1] >= MIN_SCORE and (product or product_meta):
+        # On a product page, condition questions are answered about THIS item. Either the grading
+        # fact is a strong top fact, or the question uses a condition word and nothing points at
+        # another item: this product is the best item hit (its own listing can outrank the grading
+        # fact, "does the microwave have any marks?") or grading is the best hit overall ("is it
+        # damaged?", which scores low against the long grading text but has no other reading here).
+        grading_hit = top_fact[0] == "grading" and top_fact[1] >= MIN_SCORE
+        about_this_item = (product is not None and bool(self.condition_terms & set(tokens(message)))
+                           and (top_item[0] == product["id"] or (best_kind, best_id) == ("fact", "grading")))
+        if (grading_hit and (product or product_meta)) or about_this_item:
             if product:
                 g = self.store.grades[product["grade"]]
                 reply = (f"This {product['title']} is Grade {product['grade']} ({g['label']}): "
                          f"{product['condition_notes']} {g['meaning']}")
-                return self._result(reply, [f"item:{product['id']}", "fact:grading"], top_fact[1])
+                confidence = top_item[1] if top_item[0] == product["id"] else top_fact[1]
+                return self._result(reply, [f"item:{product['id']}", "fact:grading"], max(confidence, top_fact[1]))
             name, grade = product_meta.get("name"), product_meta.get("grade")
             g = self.store.grades.get(grade)
             if name and g:
