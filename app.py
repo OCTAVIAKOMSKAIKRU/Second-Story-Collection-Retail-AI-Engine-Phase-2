@@ -21,10 +21,12 @@ import secrets
 import sys
 import threading
 import time
+from datetime import date, timedelta
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
 
+from store import reporting
 from store.alerts import RULES, notifier_from_env
 from store.catalog import ROOT, load_store
 from store.events import CLIENT_EVENT_TYPES, FRAMES, EventLog
@@ -339,24 +341,51 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         current = next((i for i, d in enumerate(done) if not d), len(done))
         return status, last_test, done, current
 
+    def ops_refused():
+        """None if this request may see staff pages; otherwise the response to send instead."""
+        if ops_allowed():
+            return None
+        if not os.getenv("OPS_KEY"):
+            abort(404)
+        return render_template("ops_login.html", frame="ops", locked=locked_out(request.remote_addr)), 401
+
+    def staff_response(html):
+        resp = app.make_response(html)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
     @app.get("/ops/alerts")
     def ops_alerts():
-        if not ops_allowed():
-            if not os.getenv("OPS_KEY"):
-                abort(404)
-            return render_template("ops_login.html", frame="ops", locked=locked_out(request.remote_addr)), 401
+        refused = ops_refused()
+        if refused:
+            return refused
         status, last_test, done, current = onboarding_steps()
         message = TEST_MESSAGES.get(request.args.get("test", ""))
         by_category = {}
         for rule_id, rule in RULES.items():
             by_category.setdefault(rule.category, []).append((rule_id, rule))
-        resp = app.make_response(render_template(
+        return staff_response(render_template(
             "ops_alerts.html", frame="ops", status=status, last_test=last_test, done=done, current=current,
             message=message, message_ok=request.args.get("test") == "sent", rules=by_category,
             recent=alerts.recent(15), show_paths=is_local(), python=sys.executable, root=ROOT))
-        resp.headers["Cache-Control"] = "no-store"
-        resp.headers["X-Robots-Tag"] = "noindex"
-        return resp
+
+    @app.get("/ops/report")
+    def ops_report():
+        refused = ops_refused()
+        if refused:
+            return refused
+        try:
+            day = date.fromisoformat(request.args["week"]) if request.args.get("week") else None
+        except ValueError:
+            abort(404)
+        start, end = reporting.week_bounds(day)
+        report = reporting.build(store, orders.db_path, events.directory, start, end)
+        week_start = date.fromisoformat(report["week_start"])
+        return staff_response(render_template(
+            "ops_report.html", frame="ops", r=report, zar=reporting.zar, pct=reporting.pct,
+            prev_week=(week_start - timedelta(days=7)).isoformat(),
+            next_week=(week_start + timedelta(days=7)).isoformat() if report["complete"] else None))
 
     @app.post("/ops/login")
     def ops_login():
