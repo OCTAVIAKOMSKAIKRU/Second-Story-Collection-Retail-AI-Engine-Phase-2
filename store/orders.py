@@ -62,6 +62,23 @@ CREATE TABLE IF NOT EXISTS payments (
 );
 -- At most one successful payment per order: a second success is a problem to look at, not revenue.
 CREATE UNIQUE INDEX IF NOT EXISTS one_paid_payment_per_order ON payments(order_id) WHERE status = 'paid';
+-- Refunds are money out: requested by one person, approved by another, then sent to the provider.
+CREATE TABLE IF NOT EXISTS refunds (
+    refund_id       INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id        TEXT NOT NULL REFERENCES orders(order_id),
+    payment_id      INTEGER NOT NULL REFERENCES payments(payment_id),
+    amount_cents    INTEGER NOT NULL CHECK (amount_cents > 0),
+    reason          TEXT NOT NULL,
+    status          TEXT NOT NULL CHECK (status IN ('requested','approved','pending','complete','failed','rejected')),
+    requested_by    TEXT NOT NULL,
+    requested_at    TEXT NOT NULL,
+    approved_by     TEXT,
+    approved_at     TEXT,
+    single_approver INTEGER NOT NULL DEFAULT 0,
+    provider_ref    TEXT,
+    detail          TEXT,
+    updated_at      TEXT NOT NULL
+);
 """
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -273,6 +290,104 @@ class OrderBook:
                 db.execute("ROLLBACK")
                 raise
 
+    # ---- refunds ------------------------------------------------------------------------------
+    # Statuses: requested -> approved -> pending -> complete | failed;  requested -> rejected.
+    # Counted against the payment: everything except failed and rejected (money that is out, or may go out).
+
+    REFUND_LIVE = ("requested", "approved", "pending", "complete")
+
+    def paid_payment(self, order_id):
+        with closing(self._connect()) as db:
+            p = db.execute("SELECT * FROM payments WHERE order_id = ? AND status = 'paid'", (order_id,)).fetchone()
+        return dict(p) if p else None
+
+    def refundable_cents(self, order_id):
+        p = self.paid_payment(order_id)
+        if not p:
+            return 0
+        with closing(self._connect()) as db:
+            used = db.execute(f"SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE payment_id = ? AND status IN "
+                              f"({','.join('?' * len(self.REFUND_LIVE))})", (p["payment_id"], *self.REFUND_LIVE)).fetchone()[0]
+        return p["amount_cents"] - used
+
+    def request_refund(self, order_id, amount_cents, reason, requested_by):
+        reason, requested_by = " ".join(str(reason or "").split())[:200], " ".join(str(requested_by or "").split())[:60]
+        if len(reason) < 5:
+            raise OrderError("Give a reason for the refund (at least a few words).", "reason")
+        if not requested_by:
+            raise OrderError("Say who is requesting the refund.", "requested_by")
+        if not isinstance(amount_cents, int) or amount_cents <= 0:
+            raise OrderError("The refund amount must be more than R0.", "amount")
+        now = _now()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")  # the limit check and the insert happen together
+            try:
+                p = db.execute("SELECT * FROM payments WHERE order_id = ? AND status = 'paid'", (order_id,)).fetchone()
+                if not p:
+                    raise OrderError("This order has no confirmed payment to refund.", "order")
+                used = db.execute(f"SELECT COALESCE(SUM(amount_cents), 0) FROM refunds WHERE payment_id = ? AND status "
+                                  f"IN ({','.join('?' * len(self.REFUND_LIVE))})",
+                                  (p["payment_id"], *self.REFUND_LIVE)).fetchone()[0]
+                if amount_cents > p["amount_cents"] - used:
+                    raise OrderError(f"At most R{(p['amount_cents'] - used) / 100:,.2f} can still be refunded on this order.",
+                                     "amount")
+                cur = db.execute("INSERT INTO refunds (order_id, payment_id, amount_cents, reason, status, requested_by, "
+                                 "requested_at, updated_at) VALUES (?,?,?,?, 'requested', ?, ?, ?)",
+                                 (order_id, p["payment_id"], amount_cents, reason, requested_by, now, now))
+                db.execute("COMMIT")
+                return cur.lastrowid
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+
+    def get_refund(self, refund_id):
+        with closing(self._connect()) as db:
+            r = db.execute("SELECT * FROM refunds WHERE refund_id = ?", (refund_id,)).fetchone()
+        return dict(r) if r else None
+
+    def approve_refund(self, refund_id, approved_by, single_approver=False):
+        """Move 'requested' to 'approved'. Only one caller can win, so a refund is never sent twice."""
+        approved_by = " ".join(str(approved_by or "").split())[:60]
+        r = self.get_refund(refund_id)
+        if not r:
+            raise OrderError("No such refund.", "refund")
+        if not approved_by:
+            raise OrderError("Say who is approving the refund.", "approved_by")
+        if approved_by.casefold() == r["requested_by"].casefold() and not single_approver:
+            raise OrderError("The person approving a refund must be different from the person who requested it.",
+                             "approved_by")
+        with closing(self._connect()) as db:
+            cur = db.execute("UPDATE refunds SET status = 'approved', approved_by = ?, approved_at = ?, "
+                             "single_approver = ?, updated_at = ? WHERE refund_id = ? AND status = 'requested'",
+                             (approved_by, _now(), int(bool(single_approver)), _now(), refund_id))
+        if cur.rowcount != 1:
+            raise OrderError(f"Refund {refund_id} is {r['status']}, not waiting for approval.", "refund")
+        return self.get_refund(refund_id)
+
+    def reject_refund(self, refund_id, rejected_by):
+        with closing(self._connect()) as db:
+            cur = db.execute("UPDATE refunds SET status = 'rejected', approved_by = ?, detail = 'rejected', updated_at = ? "
+                             "WHERE refund_id = ? AND status = 'requested'", (str(rejected_by)[:60], _now(), refund_id))
+        if cur.rowcount != 1:
+            raise OrderError("Only a refund waiting for approval can be rejected.", "refund")
+
+    def record_refund(self, refund_id, status, provider_ref=None, detail=None):
+        if status not in ("pending", "complete", "failed"):
+            raise ValueError(status)
+        with closing(self._connect()) as db:
+            db.execute("UPDATE refunds SET status = ?, provider_ref = COALESCE(?, provider_ref), detail = ?, updated_at = ? "
+                       "WHERE refund_id = ? AND status IN ('approved', 'pending')",
+                       (status, provider_ref or None, detail, _now(), refund_id))
+
+    def refunds(self, order_id=None, statuses=None):
+        sql, args = "SELECT * FROM refunds WHERE 1 = 1", []
+        if order_id:
+            sql += " AND order_id = ?"; args.append(order_id)
+        if statuses:
+            sql += f" AND status IN ({','.join('?' * len(statuses))})"; args.extend(statuses)
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(sql + " ORDER BY refund_id", args)]
+
     def get_public(self, order_id):
         """Order summary without contact details, for the confirmation page."""
         with closing(self._connect()) as db:
@@ -283,5 +398,7 @@ class OrderBook:
             lines = db.execute("SELECT item_id, price_zar FROM order_items WHERE order_id = ? ORDER BY item_id",
                                (order_id,)).fetchall()
         out = dict(o)
+        out["refunded"] = sum(r["amount_cents"] for r in self.refunds(order_id, ("complete",))) / 100
+        out["refund_in_progress"] = bool(self.refunds(order_id, ("requested", "approved", "pending")))
         out["lines"] = [{**dict(l), "title": self.store.items.get(l["item_id"], {}).get("title", l["item_id"])} for l in lines]
         return out

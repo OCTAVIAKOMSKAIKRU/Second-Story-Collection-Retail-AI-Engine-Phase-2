@@ -18,6 +18,7 @@ EVENT_TYPES = {
     "page_view", "product_view", "add_to_cart", "remove_from_cart",
     "chat_question", "checkout_started", "order_placed", "order_rejected",
     "payment_started", "payment_checked", "webhook_received", "webhook_rejected",
+    "refund_updated",
 }
 CLIENT_EVENT_TYPES = {"add_to_cart", "remove_from_cart", "checkout_started"}  # the browser may send only these
 FRAMES = {"01_Home", "02_Shop", "03_Product", "04_Cart", "05_Checkout", "06_Order", "07_About", "08_Policies"}

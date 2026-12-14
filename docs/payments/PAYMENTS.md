@@ -148,11 +148,53 @@ Still to do (not code that can be finished here):
 - [ ] periodic reconciliation of `payments` against the providers' records and settlement reports
 - [ ] decide what happens to a held piece when payment never arrives. Today it stays reserved until
       the team cancels the order, which is a business rule for the owners to set
-- [ ] refunds (not built; both providers support them through their APIs/Dashboards)
+- [x] refunds: built with two-person approval (§6); still to run once in each sandbox
+- [ ] fund the Ozow float before the first refund
 - [ ] update the `payment` fact in `data/store_facts.json` from `not_live` once live, so the assistant
       answers correctly
 
-## 6. Product photos: why this shop doesn't scrape them
+## 6. Refunds
+
+Refunds move money out, so they are run by a person on the server, never from the web shop. The shop
+has no staff login.
+
+```bash
+python scripts/refund.py request SS-ABC123 --by Thabang --reason "Lamp shade arrived cracked" --amount 480
+python scripts/refund.py approve 1 --by Kamo     # sends it to the provider
+python scripts/refund.py check                   # asks the provider about pending refunds
+python scripts/refund.py list
+```
+
+Rules (all tested, `tests/test_refunds.py`):
+- **Two people.** The approver must be someone other than the requester. `--single-approver` lets one
+  person do both, for when the other is away, and it is recorded on the refund. Names are typed, not
+  logged in: this is a process control, not authentication.
+- **Never more than was paid.** Requested, approved, pending and completed refunds all count against
+  the payment. The limit is checked and the refund recorded in one transaction.
+- **Sent once.** Only an `approved` refund is sent, and approval can only happen once. Ozow also gets an
+  `Idempotency-Key` of `refund-<id>`.
+- **A failed send is parked, not retried.** Peach's refund call has no idempotency key, so after a
+  timeout nobody can tell whether money moved. The refund goes to `pending` with no provider
+  reference. A person checks the provider dashboard and records the outcome with `refund.py resolve`.
+- **No customer bank details stored.** Ozow's refund response names the account paid to (`paidTo`);
+  it is ignored.
+- Orders keep the status `paid`; the order page shows what has been refunded. Refund state lives
+  in a new `refunds` table, an additive change that leaves existing orders untouched.
+- A refund does **not** put pieces back on sale. Whether the item came back, and in what grade, is a
+  decision for the team.
+
+| | Ozow One API | Peach Payments Checkout |
+|---|---|---|
+| Call | `POST /v1/transactions/{transaction id}/refunds` (token scope `refunds`) | `POST {testapi,api}.peachpayments.com/v1/checkout/refund`, form-encoded, `paymentType=RF` |
+| Auth | Bearer token; a separate token per scope, so a client without `refunds` still takes payments | per-request HMAC-SHA256 signature with `PEACH_SECRET_TOKEN` over the sorted parameters |
+| Outcome | asynchronous: `Pending`/`Submitted` until `Complete`, or `Failed`/`Cancelled`/`Returned`. Checked by `refund.py check` and on every signed webhook (`refund.complete`) | synchronous: result code in the response |
+| Before go-live | refunds are paid from your **Ozow float**, which must be funded first; real-time refunds cost extra (`realTimePayment` is false) | confirm which payment methods can be refunded (code `700.300.100` means it can't) |
+
+**Unverified:** Peach's refund signature follows the string format in its refund doc, which our test
+reproduces character for character. But Peach publishes no worked signature for it, and its V1 example
+didn't reproduce (§3). Run one sandbox refund before trusting it.
+
+## 7. Product photos: why this shop doesn't scrape them
 
 The request was to take product photos from retailers' sites for the demo. That isn't done, for two reasons:
 
