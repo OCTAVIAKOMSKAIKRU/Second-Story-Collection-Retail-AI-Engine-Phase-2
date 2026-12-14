@@ -2,6 +2,7 @@
 
 **Status:** Proposed. None of this is implemented in this repository yet. Section 5 shows how far the current code is from it.
 **Applies to:** every Second Story product that collects, transforms or loads data: Retail AI Engine, Home Discovery, Finance MVP, and client analytics work done under the group.
+**Related:** Home Discovery's `docs/PHASE3_DATA_STANDARDS.md` (v0.1, 13 Dec 2026) came first and covers caching, metric honesty and incident history in more depth. `PHASE2_ALIGNMENT_AUDIT.md` §6 recommends merging the two docs.
 **Parent standard:** Mamba ("Understand the system. Protect the data. Make the right change. Verify the result. Report the truth.")
 
 ---
