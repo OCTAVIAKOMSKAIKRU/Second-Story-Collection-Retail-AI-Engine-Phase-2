@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Staff sign-in · Second Story Collective{% endblock %}
+{% block assistant %}{% endblock %}
+{% block main %}
+<section class="band narrow ops">
+  <p class="crumb">Staff</p>
+  <h1 class="page-title">Staff key</h1>
+  {% if locked %}
+  <p class="form-error" role="alert">Too many wrong keys. Try again in 15 minutes.</p>
+  {% else %}
+  <p>The alerts page is open on the computer running the shop. From anywhere else, enter the staff key.</p>
+  {% if wrong %}<p class="form-error" role="alert">That key isn't right.</p>{% endif %}
+  <form class="checkout-form" method="post" action="/ops/login">
+    <label>Staff key <input type="password" name="key" autocomplete="current-password" required></label>
+    <button class="button" type="submit">Continue</button>
+  </form>
+  {% endif %}
+</section>
+{% endblock %}

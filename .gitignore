@@ -6,6 +6,7 @@
 data/store.db*
 data/events/
 data/runs/
+data/alerts/
 
 # Python
 __pycache__/

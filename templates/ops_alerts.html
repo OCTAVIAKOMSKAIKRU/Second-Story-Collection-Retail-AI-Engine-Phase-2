@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Shop alerts · Staff · Second Story Collective{% endblock %}
+{% block assistant %}{% endblock %}
+{% block main %}
+{% set steps = ["Recipients", "Connect Gmail", "What you'll hear", "Send a test"] %}
+{% set next_text = [
+  "Next: add who receives alerts (ALERT_TO).",
+  "Next: connect the Gmail account that sends them.",
+  "Next: check what you'll be told about.",
+  "Next: send a test email and check both inboxes.",
+  "All set: alerts reach you. Keep the hourly check and daily digest scheduled.",
+] %}
+{% set outcome_labels = {
+  "sent": "Emailed", "cooldown": "Logged: already emailed within the cooldown", "not_configured": "Logged: alerts not set up",
+  "recorded": "Logged for the daily digest", "login_refused": "Email failed: Gmail refused the login",
+  "recipient_refused": "Email failed: a recipient was refused", "cannot_connect": "Email failed: couldn't reach Gmail",
+  "smtp_error": "Email failed: Gmail error",
+} %}
+<section class="band narrow ops">
+  <p class="crumb">Staff · Alerts</p>
+  <h1 class="page-title">Shop alerts</h1>
+  <p class="lead">An email when something needs a person: a security warning, a payment that doesn't add up, or the
+    shop's data going wrong. Urgent things arrive straight away; the rest come in one digest each morning.</p>
+
+  <ol class="steps" aria-label="Setup steps">
+    {% for name in steps %}
+    <li class="step{% if done[loop.index0] %} is-done{% endif %}{% if loop.index0 == current %} is-current{% endif %}">
+      <a href="#step-{{ loop.index }}"{% if loop.index0 == current %} aria-current="step"{% endif %}>
+        <span class="step-n">{{ loop.index }}</span> {{ name }}{% if done[loop.index0] %}<span class="sr-only"> (done)</span>{% endif %}
+      </a>
+    </li>
+    {% endfor %}
+  </ol>
+  <div class="journey" role="status">
+    <span>{% if current < 4 %}Step {{ current + 1 }} of 4{% else %}4 of 4 done{% endif %}</span>
+    <p>{{ next_text[current] }}</p>
+  </div>
+
+  {% if message %}<p class="toast {{ 'toast-ok' if message_ok else 'toast-warn' }}" role="alert">{{ message }}</p>{% endif %}
+
+  <article class="ops-step" id="step-1">
+    <p class="ops-kicker">Step 1 · Recipients</p>
+    <h2>Who <em>hears</em> about it</h2>
+    <p>Alerts go to every address in <code>ALERT_TO</code>, separated by commas: Thabang and Kamo.</p>
+    {% if status.recipients %}
+    <ul class="ops-list">{% for r in status.recipients %}<li>{{ r }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="empty-state">No one receives alerts yet.</p>
+    {% endif %}
+    {% if status.invalid_recipients %}
+    <p class="form-error">{{ status.invalid_recipients }} address(es) in ALERT_TO aren't valid email addresses.</p>
+    {% endif %}
+    <p class="small">On this computer, in PowerShell (then open a new window and restart the shop):</p>
+    <pre class="code">setx ALERT_TO "thabang@example.com,kamo@example.com"</pre>
+  </article>
+
+  <article class="ops-step" id="step-2">
+    <p class="ops-kicker">Step 2 · Connect Gmail</p>
+    <h2>Send from <em>your</em> Gmail</h2>
+    <dl class="facts">
+      <dt>Sender</dt><dd>{{ status.sender or "Not set (ALERT_SMTP_USER)" }}</dd>
+      <dt>App password</dt><dd>{{ "Set (never shown)" if status.password_set else "Not set (ALERT_SMTP_PASSWORD)" }}</dd>
+      <dt>Server</dt><dd>{{ status.host }}:{{ status.port }}</dd>
+    </dl>
+    <ol class="ops-how">
+      <li>On the Google account that sends the alerts, turn on <strong>2-Step Verification</strong>.</li>
+      <li>In that Google account, under Security, create an <strong>app password</strong> named “Second Story shop”.
+        It's a 16-letter password for this shop only. Never use the account's own password.</li>
+      <li>Set both on this computer, in PowerShell, then open a new window and restart the shop:
+        <pre class="code">setx ALERT_SMTP_USER "alerts-sender@gmail.com"
+setx ALERT_SMTP_PASSWORD "the 16-letter app password"</pre></li>
+      <li>For GitHub Actions, add the same three names (<code>ALERT_TO</code>, <code>ALERT_SMTP_USER</code>,
+        <code>ALERT_SMTP_PASSWORD</code>) as repository secrets: Settings → Secrets and variables → Actions.</li>
+    </ol>
+    <p class="note">Don't paste the app password into chat, email or Notion. If it leaks, delete it in the Google
+      account and make a new one. When you move to Google Workspace, set ALERT_SMTP_USER to the Workspace address
+      and create an app password there; nothing else changes.</p>
+  </article>
+
+  <article class="ops-step" id="step-3">
+    <p class="ops-kicker">Step 3 · What you'll hear about</p>
+    <h2>Urgent now, the rest <em>once a day</em></h2>
+    <p>Every alert is also kept in <code>data/alerts/alerts.jsonl</code> on this computer, so nothing is lost if
+      email fails. Alerts carry rule names, counts and order ids, never a customer's contact details.</p>
+    {% set category_names = {"security": "Security", "payments": "Payments", "data": "Data", "ops": "Checks on GitHub"} %}
+    {% for category, items in rules.items() %}
+    <h3 class="ops-cat">{{ category_names.get(category, category) }}</h3>
+    <ul class="rules">
+      {% for rule_id, rule in items %}
+      <li>
+        <details>
+          <summary><span class="badge badge-{{ rule.severity }}">{{ "Urgent" if rule.severity == "urgent" else "Digest" }}</span>
+            {{ rule.title }}</summary>
+          <p>{{ rule.action }}</p>
+        </details>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endfor %}
+    <p class="small">The shop sends payment and security alerts itself. The data checks run on a schedule on this
+      computer. In PowerShell, from the shop's folder:</p>
+    <pre class="code">{% if show_paths %}$py = "{{ python }}"
+$dir = "{{ root }}"{% else %}$py = "C:\path\to\shop\.venv\Scripts\python.exe"
+$dir = "C:\path\to\shop"{% endif %}
+$hourly = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Hours 1)
+$run = New-ScheduledTaskAction -Execute $py -Argument "scripts\alerts_check.py" -WorkingDirectory $dir
+Register-ScheduledTask -TaskName "Second Story alerts (hourly)" -Action $run -Trigger $hourly
+$daily = New-ScheduledTaskTrigger -Daily -At 7:30am
+$run = New-ScheduledTaskAction -Execute $py -Argument "scripts\alerts_check.py --digest" -WorkingDirectory $dir
+Register-ScheduledTask -TaskName "Second Story alerts (daily digest)" -Action $run -Trigger $daily</pre>
+    <p class="small">The digest arrives every morning even when all is clear, so if it stops arriving, the check
+      stopped running.</p>
+  </article>
+
+  <article class="ops-step" id="step-4">
+    <p class="ops-kicker">Step 4 · Send a test</p>
+    <h2>Make sure it <em>arrives</em></h2>
+    {% if last_test %}
+    <p>Last test: {{ last_test.ts[:16].replace("T", " ") }} UTC · {{ outcome_labels.get(last_test.outcome, last_test.outcome) }}</p>
+    {% endif %}
+    {% if done[2] %}
+    <form method="post" action="/ops/alerts/test">
+      <button class="button" type="submit">Send a test email</button>
+    </form>
+    <p class="small">Each of you should see it arrive. The first one may land in spam: mark it “Not spam”.</p>
+    {% else %}
+    <p class="empty-state">Finish steps 1 and 2 first, then restart the shop.
+      <a href="#step-{{ 1 if not done[0] else 2 }}">Go to step {{ 1 if not done[0] else 2 }}</a></p>
+    {% endif %}
+  </article>
+
+  <article class="ops-step" id="recent">
+    <p class="ops-kicker">Recent alerts</p>
+    {% if recent %}
+    <table class="lines">
+      <thead><tr><th scope="col">When (UTC)</th><th scope="col">What</th><th scope="col">Email</th></tr></thead>
+      <tbody>
+      {% for r in recent %}
+      <tr><td>{{ r.ts[:16].replace("T", " ") }}</td><td>{{ r.summary }}</td>
+        <td>{{ outcome_labels.get(r.outcome, r.outcome) }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty-state">No alerts yet.</p>
+    {% endif %}
+  </article>
+</section>
+{% endblock %}
