@@ -43,11 +43,13 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirement
 PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
 ```
 
-**Shopper sign-in (off by default).** It uses email links, with no passwords. To try it locally with the on-screen demo outbox, set these in `.env` or your shell:
-- `ACCOUNTS_ENABLED=1`
-- `ACCOUNTS_DEMO=1`
-- `PII_HASH_KEY`: a long random value, 32+ characters.
+**Shopper sign-in (off by default).** It uses email links, with no passwords. To try it on your own computer, create your untracked `.env` with a freshly generated key; the key is never printed and existing values are kept:
 
+```bash
+python scripts/setup_local_env.py    # Git Bash on Windows: .venv/Scripts/python scripts/setup_local_env.py
+```
+
+`docker compose up` reads `.env` by itself. For `python app.py`, load it first with `set -a; source .env; set +a`. Signed-in sessions end after 30 minutes idle or 12 hours, or after 7 / 30 days with "Keep me signed in".
 Demo mode shows links to whoever asks, so it is for your own computer only. It refuses to start next to live payments. Real emails need Gmail sending and an https `PUBLIC_BASE_URL`. Design: `docs/accounts/ACCOUNTS_DESIGN.md`. Threats and tests: `docs/security/SECURITY_TESTING.md`.
 
 **Shareable local stack (Docker).** Anyone with Docker gets the same shop:

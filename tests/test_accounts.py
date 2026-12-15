@@ -271,3 +271,111 @@ def test_link_page_never_leaks_the_token_but_keeps_origin_checks_working(acc_app
     token = link.split("t=", 1)[1]
     assert c.post("/account/verify", headers={"Origin": "null"}, data={"token": token}).status_code == 403
     assert sign_in(c, link).status_code == 302
+
+
+# ---- sessions end on the server (OWASP ASVS 5.0 V7.3, NIST SP 800-63B-4) ------------------------
+
+def signed_in_cookie(accounts, email="timer@example.com", remember=False):
+    token, _ = accounts.request_link(email)
+    return accounts.sign_in(token, "s" * 32, remember=remember)[1]
+
+
+def test_signed_out_after_30_minutes_without_activity(book):
+    _, accounts, clock = book
+    cookie = signed_in_cookie(accounts)
+    clock.t += timedelta(minutes=29)
+    assert accounts.account_for(cookie)                       # activity resets the idle timer...
+    clock.t += timedelta(minutes=29)
+    assert accounts.account_for(cookie)
+    clock.t += timedelta(minutes=31)                          # ...31 minutes of nothing ends it
+    assert accounts.session_state(cookie) == (None, True)
+    clock.t += timedelta(seconds=1)
+    assert accounts.session_state(cookie) == (None, False)    # revoked on the server: never usable again
+
+
+def test_signed_out_after_12_hours_even_when_active(book):
+    _, accounts, clock = book
+    cookie = signed_in_cookie(accounts)
+    for _ in range(36):                                       # active every 20 minutes for 12 hours
+        clock.t += timedelta(minutes=20)
+        assert accounts.account_for(cookie)
+    clock.t += timedelta(minutes=1)
+    assert accounts.session_state(cookie) == (None, True)
+
+
+def test_keep_me_signed_in_lasts_7_days_idle_and_30_days_in_all(book):
+    _, accounts, clock = book
+    cookie = signed_in_cookie(accounts, remember=True)
+    for _ in range(4):                                        # once a week for four weeks
+        clock.t += timedelta(days=6, hours=23)
+        assert accounts.account_for(cookie)
+    clock.t += timedelta(days=2, hours=5)                     # past 30 days in all
+    assert accounts.session_state(cookie) == (None, True)
+    other = signed_in_cookie(accounts, "idle@example.com", remember=True)
+    clock.t += timedelta(days=7, minutes=1)
+    assert accounts.session_state(other) == (None, True)
+
+
+def test_a_fresh_sign_in_lasts_15_minutes_for_sensitive_steps(book):
+    _, accounts, clock = book
+    cookie = signed_in_cookie(accounts)
+    assert accounts.account_for(cookie)["recent"]
+    clock.t += timedelta(minutes=16)
+    assert accounts.account_for(cookie)["recent"] is False
+
+
+def test_remember_sets_a_30_day_cookie_otherwise_it_ends_with_the_browser(acc_app):
+    for remember, lasting in ((None, False), ("1", True)):
+        c = acc_app.test_client()
+        c.get("/account/sign-in")
+        c.post("/account/link", headers=ORIGIN, data={"email": f"r{remember}@example.com"})
+        link = outbox_link(c)
+        assert 'name="remember"' in c.get(link).get_data(as_text=True)
+        data = {"token": link.split("t=", 1)[1], **({"remember": remember} if remember else {})}
+        r = c.post("/account/verify", headers=ORIGIN, data=data)
+        cookie = [h for h in r.headers.getlist("Set-Cookie") if h.startswith(ACCOUNT_COOKIE + "=")][0]
+        assert ("Max-Age=2592000" in cookie) is lasting
+        assert "HttpOnly" in cookie and "SameSite=Lax" in cookie
+
+
+def test_idle_sign_out_tells_the_shopper_and_clears_the_cookie(acc_app):
+    c = acc_app.test_client()
+    c.get("/account/sign-in")
+    c.post("/account/link", headers=ORIGIN, data={"email": "idle.shopper@example.com"})
+    sign_in(c, outbox_link(c))
+    acc_app.config["ACCOUNTS"].clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=31)
+    r = c.get("/profile")
+    page = r.get_data(as_text=True)
+    assert "Signed in as" not in page and "signed out because this browser was left" in page
+    assert any(h.startswith(ACCOUNT_COOKIE + "=;") for h in r.headers.getlist("Set-Cookie"))
+
+
+def test_adding_orders_from_other_devices_needs_a_fresh_sign_in(acc_app):
+    a, b = acc_app.test_client(), acc_app.test_client()
+    other = place(b, "fresh@example.com")                     # placed on another device
+    a.get("/account/sign-in")
+    a.post("/account/link", headers=ORIGIN, data={"email": "fresh@example.com"})
+    sign_in(a, outbox_link(a))
+    book = acc_app.config["ACCOUNTS"]
+    book.clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=20)    # still signed in, not fresh
+    page = a.get("/profile").get_data(as_text=True)
+    assert "Email me a fresh link" in page and 'action="/account/claim"' not in page
+    a.post("/account/claim", headers=ORIGIN)
+    assert other not in a.get("/profile").get_data(as_text=True)              # refused without a fresh sign-in
+    a.post("/account/link", headers=ORIGIN, data={"again": "1"})             # the link goes to the verified address
+    book.clock = lambda: datetime.now(timezone.utc) + timedelta(minutes=21)
+    sign_in(a, outbox_link(a))
+    a.post("/account/claim", headers=ORIGIN)
+    assert other in a.get("/profile").get_data(as_text=True)
+
+
+def test_older_account_tables_gain_the_remember_column_after_a_backup(tmp_path):
+    import sqlite3
+    orders = OrderBook(str(tmp_path / "store.db"), load_store())
+    AccountBook(orders, SYNTHETIC_KEY.encode())
+    with sqlite3.connect(tmp_path / "store.db") as db:                    # as the table was before timeouts
+        db.execute("ALTER TABLE account_sessions DROP COLUMN remember")
+    again = AccountBook(orders, SYNTHETIC_KEY.encode())
+    assert again.backup_path and os.path.exists(again.backup_path)
+    with sqlite3.connect(tmp_path / "store.db") as db:
+        assert "remember" in {r[1] for r in db.execute("PRAGMA table_info(account_sessions)")}

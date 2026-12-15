@@ -152,3 +152,52 @@ We don't add a CAPTCHA yet:
 3. Timing test passes; ZAP baseline clean or triaged; check the per-IP limit behind the real proxy.
 4. Accounts row on the security review register reviewed by the cybersecurity partner, and the outcome recorded.
 5. POPIA wording on the sign-in page approved.
+
+## 8. Session timeouts: signing people out of unattended browsers (built 2026-12-15)
+
+OWASP ASVS 5.0 requirement 7.1.1 asks that these values are written down, with reasons and with any difference from NIST stated. This is that record.
+
+### What the standards say (verified against the source documents on 2026-12-15)
+
+| Source | What it says |
+|---|---|
+| [NIST SP 800-63B-4, session management](https://pages.nist.gov/800-63-4/sp800-63b/session) | **AAL1** (one factor, such as an emailed link): an overall reauthentication timeout SHALL be set and SHOULD be no more than **30 days**; an inactivity timeout MAY be applied. **AAL2:** at most **24 hours** overall, **1 hour** inactive. Activity resets the inactivity timer; signing in again resets both. |
+| [OWASP Session Management Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Session_Management_Cheat_Sheet.html) | Idle timeouts of **2–5 minutes** for high-value applications and **15–30 minutes** for low-risk ones. The absolute timeout depends on how long people use the application. Both are **enforced on the server**. Closing the browser can't be relied on to log anyone out. |
+| [OWASP ASVS 5.0, V7](https://github.com/OWASP/ASVS/blob/v5.0.0/5.0/en/0x16-V7-Session-Management.md) | 7.3.1 / 7.3.2: an inactivity timeout and an absolute lifetime, by documented risk analysis. 7.4.1: a terminated session can't be used again. 7.5.1: full reauthentication before changing sensitive account details. |
+
+**Note on older figures:** NIST's older revision (800-63B-3) used 12 hours / 30 minutes for AAL2, and some vendor pages still quote it. Revision 4 supersedes it.
+
+### Our risk and our values
+
+**Risk:**
+- A signed-in shopper can see their own order history: pieces, totals, delivery status, and the masked address.
+- They can't pay from a second device, change their address, or see full contact details.
+- That is a low-risk application at AAL1. The main real-world threat is someone else using a shared or unattended computer.
+
+**Values:**
+
+| Session | Idle | In all | Why |
+|---|---|---|---|
+| Default (box not ticked) | **30 minutes** | **12 hours** | OWASP's low-risk idle range. 12 hours covers a shopping visit plus coming back the same day. The cookie also ends when the browser closes. |
+| "Keep me signed in on this device" (opt-in, unticked by default) | **7 days** | **30 days** | NIST's AAL1 ceiling. The 7-day idle limit is our choice: 30 minutes would defeat the shopper's explicit request on their own phone, but a forgotten device still ends within a week. |
+| Sensitive steps (today: adding orders placed on other devices) | must have signed in within **15 minutes** | | ASVS 7.5. Otherwise the shopper gets a fresh link to the verified address. |
+
+**How it works:**
+- **Timeouts are checked on the server for every request.** An expired session is revoked in the database (ASVS 7.4.1), not just hidden. The browser then sees "You were signed out because this browser was left inactive."
+- **Concurrent sessions** (ASVS 7.1.2): no limit on browsers per account. "Sign out everywhere" ends all of them.
+- **Accounts closed by the shopper or by us** (for confirmed abuse) are refused on the next request (ASVS 7.4.2). Closing accounts isn't built yet.
+- **No on-screen countdown yet.** OWASP lists it as optional: the server-side limits are what protect. Add one if shoppers lose work.
+
+**This is the common shop pattern:** browse as a guest; stay signed in only on your own device; prove it's you again for sensitive steps. Our values above come from the standards, not from copying any one shop.
+
+**Proof** (`tests/test_accounts.py`, all verified on synthetic data):
+- `test_signed_out_after_30_minutes_without_activity`
+- `test_signed_out_after_12_hours_even_when_active`
+- `test_keep_me_signed_in_lasts_7_days_idle_and_30_days_in_all`
+- `test_a_fresh_sign_in_lasts_15_minutes_for_sensitive_steps`
+- `test_remember_sets_a_30_day_cookie_otherwise_it_ends_with_the_browser`
+- `test_idle_sign_out_tells_the_shopper_and_clears_the_cookie`
+- `test_adding_orders_from_other_devices_needs_a_fresh_sign_in`
+- `test_older_account_tables_gain_the_remember_column_after_a_backup`
+
+**Results:** full suite 294 passed, 1 skipped. The browser run was repeated: 21 of 21 checks passed.
