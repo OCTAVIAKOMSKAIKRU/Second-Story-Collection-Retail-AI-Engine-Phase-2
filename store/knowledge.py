@@ -9,6 +9,9 @@ This version keeps the same idea and the same training patterns, but:
 - a low score hands off to a person instead of guessing;
 - it needs no ML runtime: TF-IDF and cosine similarity in plain Python, deterministic (S8).
 
+Questions that need live data (stock, price filters, the shopper's own order) go first to the shop
+tools in store/shop_tools.py, which read the order book and catalogue directly.
+
 It retrieves; it does not generate free text. A language model could later phrase answers from
 the same retrieved records, but that is a separate decision (cost, keys, data sent off-site).
 """
@@ -19,13 +22,17 @@ import re
 from collections import Counter
 
 from store.catalog import ROOT
+from store.shop_tools import DEICTIC, POLICY, ShopTools
 from store.whatsapp import wa_digits, wa_link
 
-RETRIEVER_VERSION = "retr-v1"
+RETRIEVER_VERSION = "retr-v2"  # v2: live-data tools ahead of retrieval
 INTENTS_PATH = os.path.join(ROOT, "data", "basic_ecom.json")
 MIN_SCORE = 0.18        # below this the assistant hands off (tuned in tests/test_assistant.py)
 ITEM_MIN_SCORE = 0.13   # an item match must be at least this strong to be suggested
 MAX_ITEMS = 3
+ITEM_STRONG = 0.25      # an item match this strong means the question is about that piece, not a browse
+# Condition words shoppers use that the grading fact's keywords don't cover ("does it work?", "is it new?").
+CONDITION_EXTRA = "work working works tested test new old function functional condition wear worn stain"
 
 # Phase 2 intent tags mapped to the fact that now answers them. Their training patterns are
 # reused as extra retrieval text, so the work that went into them is kept.
@@ -68,8 +75,9 @@ GREETING = re.compile(r"^\s*(hi|hello|hey|good (day|morning|afternoon|evening)|h
 
 
 class Assistant:
-    def __init__(self, store, whatsapp_number=None):
+    def __init__(self, store, whatsapp_number=None, availability=None, orders_for_session=None):
         self.store = store
+        self.tools = ShopTools(store, availability, orders_for_session)
         self.whatsapp = wa_digits(whatsapp_number)
         self.version = f"{RETRIEVER_VERSION}|{store.facts_version}|{store.catalog_version}"
         patterns = self._load_patterns()
@@ -90,7 +98,7 @@ class Assistant:
         self.vectors = [self._vec(tf) for _, _, tf in self.docs]
         self.facts = {f["id"]: f for f in store.facts["facts"]}
         grading = self.facts.get("grading")
-        self.condition_terms = set(tokens(grading["keywords"])) if grading else set()
+        self.condition_terms = set(tokens(grading["keywords"] + " " + CONDITION_EXTRA)) if grading else set()
 
     @staticmethod
     def _load_patterns():
@@ -143,11 +151,25 @@ class Assistant:
     def _item_summary(self, item):
         g = self.store.grades[item["grade"]]
         return {"id": item["id"], "title": item["title"], "price_zar": item["price_zar"],
-                "grade": item["grade"], "grade_label": g["label"], "status": item["status"]}
+                "grade": item["grade"], "grade_label": g["label"], "status": self.tools.availability(item["id"])}
 
-    def answer(self, message, frame="01_Home", product_id=None, product_meta=None, shown_question=None):
+    def _tool(self, found, confidence=1.0):
+        reply, sources, items = found
+        return self._result(reply, sources, confidence, items=[self._item_summary(i) for i in items])
+
+    def _named_item(self, message, top_item):
+        """The catalogue piece the question names, if any: a good match that shares a word with its title."""
+        item_id, score = top_item
+        if item_id and score >= ITEM_MIN_SCORE:
+            item = self.store.items[item_id]
+            if set(tokens(item["title"] + " " + item.get("tags", ""))) & set(tokens(message)):
+                return item, score
+        return None, 0.0
+
+    def answer(self, message, frame="01_Home", product_id=None, product_meta=None, shown_question=None, session=None):
         """shown_question: the shopper's own words when `message` is a translation of them; a
-        WhatsApp handoff then carries what they actually typed."""
+        WhatsApp handoff then carries what they actually typed. session: lets the order tool find
+        the shopper's own orders, exactly as the order page does."""
         message = str(message or "").strip()
         if not message:
             return self._result("Ask me about an item, delivery, grading or collection.", [], 0.0)
@@ -157,13 +179,28 @@ class Assistant:
 
         product = self.store.items.get(product_id) if product_id else None
         hits = self.search(message)
-        if not hits:
-            return self._handoff(0.0, shown_question or message, product)
-
         top_fact = next(((d, s) for k, d, s in hits if k == "fact"), (None, 0.0))
         top_item = next(((d, s) for k, d, s in hits if k == "item"), (None, 0.0))
         item_hits = [(d, s) for k, d, s in hits if k == "item" and s >= ITEM_MIN_SCORE]
+
+        # Live-data tools first: each answers only the kind of question it owns, else returns None.
+        named, named_score = self._named_item(message, top_item)
+        other_named = named if (named and (product is None or named["id"] != product["id"])) else None
+        target = other_named or product  # what "is it in stock?" is about
+        policy = bool(POLICY.search(message)) and other_named is None  # "is collection available?"
+        found = (self.tools.order_status(message, session)
+                 or (None if policy else self.tools.stock(message, target))
+                 or (None if (other_named or policy) else self.tools.item_field(message, product))
+                 or self.tools.delivery_place(message, self.facts)
+                 or self.tools.browse(message, strong_item_match=named_score >= ITEM_STRONG))
+        if found:
+            return self._tool(found)
+
+        if not hits:
+            return self._handoff(0.0, shown_question or message, product)
         best_kind, best_id, best_score = hits[0]
+        # On a product page, "it"/"this" means the page's item unless another piece is named.
+        about_page_item = product is not None and other_named is None and bool(DEICTIC.search(message))
 
         # On a product page, condition questions are answered about THIS item. Either the grading
         # fact is a strong top fact, or the question uses a condition word and nothing points at
@@ -172,7 +209,8 @@ class Assistant:
         # damaged?", which scores low against the long grading text but has no other reading here).
         grading_hit = top_fact[0] == "grading" and top_fact[1] >= MIN_SCORE
         about_this_item = (product is not None and bool(self.condition_terms & set(tokens(message)))
-                           and (top_item[0] == product["id"] or (best_kind, best_id) == ("fact", "grading")))
+                           and (top_item[0] == product["id"] or (best_kind, best_id) == ("fact", "grading")
+                                or about_page_item))
         if (grading_hit and (product or product_meta)) or about_this_item:
             if product:
                 g = self.store.grades[product["grade"]]
@@ -186,9 +224,12 @@ class Assistant:
                 reply = f"This {name} is Grade {grade} ({g['label']}). {g['meaning']}"
                 return self._result(reply, ["fact:grading"], top_fact[1])
 
+        if best_kind == "item" and item_hits and about_page_item and best_id != product["id"]:
+            # A vague question on a product page matched some other listing: don't answer about the wrong piece.
+            return self._handoff(best_score, shown_question or message, product)
         if best_kind == "item" and item_hits:
             items = [self.store.items[d] for d, _ in item_hits]
-            available = [i for i in items if i["status"] == "available"][:MAX_ITEMS]
+            available = [i for i in items if self.tools.availability(i["id"]) == "available"][:MAX_ITEMS]
             if available:
                 listed = "; ".join(f"{i['title']} (Grade {i['grade']}, R{i['price_zar']:,})" for i in available)
                 return self._result(f"Here's what I found: {listed}.",
@@ -197,7 +238,12 @@ class Assistant:
             return self._result("The closest pieces I found have already been ordered. New items come in "
                                 "regularly, so please check back.", [f"item:{items[0]['id']}"], best_score)
 
-        if top_fact[0] and top_fact[1] >= MIN_SCORE:
+        # A short policy question ("is collection available?") scores low against a long fact; if it uses
+        # one of that fact's own keywords, half the usual bar is enough.
+        keyword_hit = policy and top_fact[0] is not None and any(
+            w.startswith(k) or k.startswith(w) for k in tokens(self.facts[top_fact[0]]["keywords"]) if len(k) >= 4
+            for w in tokens(message) if len(w) >= 4)
+        if top_fact[0] and top_fact[1] >= (MIN_SCORE / 2 if keyword_hit else MIN_SCORE):
             fact = self.facts[top_fact[0]]
             return self._result(fact["answer"], [f"fact:{fact['id']}"], top_fact[1])
         return self._handoff(best_score, shown_question or message, product)

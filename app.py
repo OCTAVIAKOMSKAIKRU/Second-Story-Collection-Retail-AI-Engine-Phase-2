@@ -58,10 +58,12 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     store = load_store()  # fails loudly if a catalogue gate fails
     if whatsapp_number is None:  # env overrides the number in store facts; "" switches WhatsApp off (tests)
         whatsapp_number = os.getenv("WHATSAPP_NUMBER") or (store.facts.get("contact") or {}).get("whatsapp")
-    assistant = Assistant(store, whatsapp_number)
+    orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
+    # The assistant reads live stock and the shopper's own orders from the order book (store/shop_tools.py).
+    assistant = Assistant(store, whatsapp_number, availability=orders.availability,
+                          orders_for_session=orders.orders_for_session)
     # Off unless BOTLHALE_API_KEY and BOTLHALE_ORG_ID are set; then other SA languages are translated in and out.
     chat_bot = MultilingualAssistant(assistant, translator if translator is not None else translator_from_env(ROOT))
-    orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
     providers = payment_providers if payment_providers is not None else providers_from_env()
     alerts = alert_notifier if alert_notifier is not None else notifier_from_env(ROOT)
@@ -163,6 +165,36 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
                                can_pay=owner and o["status"] == "awaiting_payment",
                                owner=owner,
                                fulfilment=orders.fulfilment(order_id) if owner else None)  # tracking: buyer only
+
+    @app.get("/profile")
+    def profile():
+        """'Your pieces': this browser's orders (server, by session cookie, the order page's own ownership
+        rule) and saved pieces (ids kept in the browser). No account, no password, no contact details shown."""
+        log("page_view", "09_Profile")
+        mine = [orders.get_public(o["order_id"]) for o in orders.orders_for_session(session_id(), limit=10)]
+        # Only the delivery status reaches the page: not staff names, notes or courier references.
+        fulfil = {o["order_id"]: (orders.fulfilment(o["order_id"]) or {}).get("status") for o in mine if o}
+        return render_template("profile.html", frame="09_Profile", my_orders=[o for o in mine if o], fulfil=fulfil)
+
+    @app.post("/api/items")
+    def api_items():
+        """Public listing details and live availability for saved pieces. Unknown ids are dropped."""
+        data = request.get_json(silent=True) or {}
+        ids = data.get("items") if isinstance(data.get("items"), list) else []
+        ids = list(dict.fromkeys(i for i in ids if isinstance(i, str) and i in store.items))[:50]
+        # Pieces in this browser's own (not cancelled) orders, so they read "in your order", not "reserved".
+        yours = {}
+        for o in orders.orders_for_session(session_id(), limit=10):
+            if o["status"] != "cancelled":
+                for line in (orders.get_public(o["order_id"]) or {}).get("lines", []):
+                    yours.setdefault(line["item_id"], o["order_id"])
+        out = []
+        for i in ids:
+            v = item_view(store.items[i])
+            out.append({"id": i, "title": v["title"], "price_zar": v["price_zar"], "category": v["category"],
+                        "grade": v["grade"], "grade_label": v["grade_info"]["label"], "availability": v["availability"],
+                        "your_order": yours.get(i)})
+        return jsonify(status="success", items=out)
 
     @app.get("/about")
     def about():
