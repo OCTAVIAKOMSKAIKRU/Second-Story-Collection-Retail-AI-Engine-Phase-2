@@ -26,6 +26,7 @@
       <a href="{{ url_for('shop') }}" {% if frame == '02_Shop' %}aria-current="page"{% endif %}>Shop</a>
       <a href="{{ url_for('about') }}" {% if frame == '07_About' %}aria-current="page"{% endif %}>Our story</a>
       <a href="{{ url_for('policies') }}" {% if frame == '08_Policies' %}aria-current="page"{% endif %}>Delivery &amp; grading</a>
+      <a class="saved-link" href="{{ url_for('profile') }}" {% if frame == '09_Profile' %}aria-current="page"{% endif %}>Your pieces <span class="saved-count" data-saved-count hidden>0</span></a>
       <a class="cart-link" href="{{ url_for('cart') }}">Cart <span class="cart-count" data-cart-count aria-live="polite">0</span></a>
     </nav>
   </header>
