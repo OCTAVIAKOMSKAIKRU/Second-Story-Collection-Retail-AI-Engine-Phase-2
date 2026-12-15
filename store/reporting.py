@@ -2,7 +2,7 @@
 
 Every number comes from data the shop already keeps, and the report never writes to it:
   - the catalogue (data/catalog.json): intake date, grade, category, list price;
-  - the orders database, opened READ-ONLY: orders, items, payments, refunds;
+  - the orders database, opened READ-ONLY: orders, items, payments, refunds, fulfilments, returns;
   - the event log (data/events): visits, cart, checkout and the assistant's questions.
 
 Definitions (standard S10: one meaning per metric, written down):
@@ -16,6 +16,12 @@ Definitions (standard S10: one meaning per metric, written down):
   days to sell      intake date to payment confirmation, in whole days
   on offer          in the catalogue as available, and not sold or reserved
   conversion        sessions with an order / sessions, from the event log
+  days to dispatch  payment confirmation to dispatch, for orders sent in the week (collections excluded)
+  delivery time     dispatch to delivered, for orders delivered in the week; "on time" means within the
+                    upper end of the option's ETA at dispatch ("7-9 days" -> 9). Options without a day
+                    count (door to door, collection) have no promise and aren't counted as on time or late
+  return rate       returns opened in the week / items sold in the week (a weekly ratio, not a cohort)
+  restocked         a returned piece put back on sale; it counts as on offer again from that moment
 Nothing here contains a customer's name, email or phone number.
 """
 import glob
@@ -57,7 +63,8 @@ def _connect_read_only(db_path):
 
 
 def _read_db(db_path):
-    empty = {"orders": [], "items": [], "payments": [], "refunds": [], "reservations": set()}
+    empty = {"orders": [], "items": [], "payments": [], "refunds": [], "reservations": set(),
+             "fulfilments": [], "returns": []}
     if not db_path or not os.path.exists(db_path):
         return empty
     with closing(_connect_read_only(db_path)) as db:
@@ -73,6 +80,14 @@ def _read_db(db_path):
             out["refunds"] = [dict(r) for r in db.execute(
                 "SELECT refund_id, order_id, amount_cents, status, updated_at FROM refunds")]
         out["reservations"] = {r[0] for r in db.execute("SELECT item_id FROM reservations")}
+        if "fulfilments" in tables:  # tables added in step 3; an older database simply has none yet
+            out["fulfilments"] = [dict(r) for r in db.execute(
+                "SELECT order_id, delivery_id, status, address_arranged, promised_days, dispatched_at, delivered_at "
+                "FROM fulfilments")]
+        if "returns" in tables:
+            out["returns"] = [dict(r) for r in db.execute(
+                "SELECT return_id, order_id, item_id, reason, status, requested_at, received_at, decided_at "
+                "FROM returns")]
     return out
 
 
@@ -150,17 +165,31 @@ def build(store, db_path, events_dir, start, end, now=None):
     _, paid_at = _sales(db, datetime.min.replace(tzinfo=timezone.utc), datetime.max.replace(tzinfo=timezone.utc))
     item_sold_at = {}
     for line in db["items"]:
-        if line["order_id"] in paid_at:
-            item_sold_at[line["item_id"]] = paid_at[line["order_id"]]
+        if line["order_id"] in paid_at:  # a restocked piece can sell again: keep its latest sale
+            t = paid_at[line["order_id"]]
+            item_sold_at[line["item_id"]] = max(t, item_sold_at.get(line["item_id"], t))
     sold_in_week = {i: t for i, t in item_sold_at.items() if start <= t < end}
+    restocked_at = {}
+    for r in db["returns"]:
+        if r["status"] == "restocked" and r["decided_at"]:
+            t = _ts(r["decided_at"])
+            restocked_at[r["item_id"]] = max(t, restocked_at.get(r["item_id"], t))
+
+    def sold_and_kept(item_id, at):
+        """Sold before `at` and not put back on sale since that sale."""
+        sold = item_sold_at.get(item_id)
+        if sold is None or sold >= at:
+            return False
+        back = restocked_at.get(item_id)
+        return not (back and sold < back <= at)
 
     def intake(item):
         return datetime.combine(date.fromisoformat(item["intake_date"]), time(0), SAST).astimezone(timezone.utc)
 
     on_offer_at_start = [i for i in store.items.values()
                          if intake(i) < start and i["status"] == "available"
-                         and not (i["id"] in item_sold_at and item_sold_at[i["id"]] < start)]
-    unsold_now = [i for i in store.items.values() if i["status"] == "available" and i["id"] not in item_sold_at]
+                         and not sold_and_kept(i["id"], start)]
+    unsold_now = [i for i in store.items.values() if i["status"] == "available" and not sold_and_kept(i["id"], now)]
     on_offer_now = [i for i in unsold_now if i["id"] not in db["reservations"]]
     reserved_now = [i for i in unsold_now if i["id"] in db["reservations"]]
 
@@ -220,6 +249,64 @@ def build(store, db_path, events_dir, start, end, now=None):
                  "pending": c["pending"], "success_rate": _share(c["paid"], c["paid"] + c["failed"])}
                 for prov, c in sorted(attempts.items())]
 
+    # ---- fulfilment and returns ---------------------------------------------------------------
+    def in_week(text):
+        return bool(text) and start <= _ts(text) < end
+
+    def days(a, b):
+        return round((_ts(b) - _ts(a)).total_seconds() / 86400, 1)
+
+    shipped = [f for f in db["fulfilments"] if f["address_arranged"] != "collection" and in_week(f["dispatched_at"])]
+    to_dispatch = [days(paid_at[f["order_id"]].isoformat(), f["dispatched_at"]) for f in shipped
+                   if f["order_id"] in paid_at]
+    couriers = []
+    for d_id, d in store.delivery.items():
+        if d_id == "woodstock":
+            continue
+        done = [f for f in db["fulfilments"] if f["delivery_id"] == d_id and f["status"] == "delivered"
+                and in_week(f["delivered_at"])]
+        took = [days(f["dispatched_at"], f["delivered_at"]) for f in done]
+        promised = [(t, f["promised_days"]) for t, f in zip(took, done) if f["promised_days"]]
+        couriers.append({"id": d_id, "label": d["label"], "eta": d.get("eta"),
+                         "sent": sum(1 for f in shipped if f["delivery_id"] == d_id),
+                         "delivered": len(done), "median_days": median(took) if took else None,
+                         "on_time": sum(1 for t, p in promised if t <= p), "with_promise": len(promised),
+                         "failed": sum(1 for f in db["fulfilments"] if f["delivery_id"] == d_id
+                                       and f["status"] == "failed")})
+    refunded_in_full = defaultdict(int)
+    for r in db["refunds"]:
+        if r["status"] == "complete":
+            refunded_in_full[r["order_id"]] += r["amount_cents"]
+    paid_cents = {p["order_id"]: p["amount_cents"] for p in db["payments"] if p["status"] == "paid"}
+    sent_ids = {f["order_id"] for f in db["fulfilments"]}
+    waiting = sorted(((oid, t) for oid, t in paid_at.items() if t <= now and oid not in sent_ids
+                      and refunded_in_full[oid] < paid_cents.get(oid, 0)), key=lambda x: x[1])
+    fulfilment = {
+        "dispatched_in_week": len(shipped),
+        "collected_in_week": sum(1 for f in db["fulfilments"] if f["address_arranged"] == "collection"
+                                 and in_week(f["delivered_at"])),
+        "median_days_to_dispatch": median(to_dispatch) if to_dispatch else None,
+        "couriers": couriers,
+        "awaiting_dispatch_now": len(waiting),
+        "oldest_waiting_days": round((now - waiting[0][1]).total_seconds() / 86400, 1) if waiting else None,
+        "on_the_way_now": sum(1 for f in db["fulfilments"] if f["status"] == "dispatched"),
+    }
+
+    price = {i: store.items[i]["price_zar"] for i in store.items}
+    opened = [r for r in db["returns"] if in_week(r["requested_at"]) and r["status"] != "rejected"]
+    decided = [r for r in db["returns"] if in_week(r["decided_at"]) and r["status"] in ("restocked", "written_off")]
+    restocked = [r for r in decided if r["status"] == "restocked"]
+    written_off = [r for r in decided if r["status"] == "written_off"]
+    returns = {
+        "opened_in_week": len(opened), "return_rate": _share(len(opened), len(sold_in_week)),
+        "reasons": dict(Counter(r["reason"] for r in opened).most_common()),
+        "restocked_in_week": len(restocked), "restocked_value_zar": sum(price.get(r["item_id"], 0) for r in restocked),
+        "written_off_in_week": len(written_off),
+        "written_off_value_zar": sum(price.get(r["item_id"], 0) for r in written_off),
+        "awaiting_arrival_now": sum(1 for r in db["returns"] if r["status"] == "requested"),
+        "awaiting_decision_now": sum(1 for r in db["returns"] if r["status"] == "received"),
+    }
+
     # ---- shoppers -----------------------------------------------------------------------------
     events, skipped = _read_events(events_dir, start, end)
     sessions = defaultdict(set)
@@ -258,6 +345,16 @@ def build(store, db_path, events_dir, start, end, now=None):
     if len(questions) >= MIN_QUESTIONS and (funnel["handoff_share"] or 0) > HANDOFF_CEILING:
         actions.append(f"The assistant handed off {funnel['handoff_share']:.0%} of {len(questions)} questions: "
                        "the top unanswered ones may need a store fact.")
+    late = [oid for oid, t in waiting if (now - t) > timedelta(days=2)]
+    if late:
+        actions.append(f"{len(late)} paid order(s) not sent after 2 days (oldest {fulfilment['oldest_waiting_days']} "
+                       "days): python scripts/fulfil.py todo.")
+    if returns["awaiting_decision_now"]:
+        actions.append(f"{returns['awaiting_decision_now']} returned piece(s) are back with you and need a decision: "
+                       "restock or write off (python scripts/returns.py list --open).")
+    for c in couriers:
+        if c["with_promise"] >= 3 and c["on_time"] / c["with_promise"] < 0.8:
+            actions.append(f"{c['label']} delivered {c['on_time']} of {c['with_promise']} on time ({c['eta']}).")
     if funnel["abandoned_checkouts"]:
         actions.append(f"{funnel['abandoned_checkouts']} session(s) started checkout without ordering.")
     if money["refund_count"]:
@@ -278,6 +375,7 @@ def build(store, db_path, events_dir, start, end, now=None):
         "change": {k: change(money[k], prev_money[k]) for k in
                    ("net_takings_zar", "orders_paid", "item_sales_zar", "average_order_zar")},
         "stock": stock, "delivery": delivery, "payments": payments, "funnel": funnel, "actions": actions,
+        "fulfilment": fulfilment, "returns": returns,
     }
 
 
@@ -326,6 +424,24 @@ def as_text(r):
                   for c, v in s["by_category"].items()),
               "", "DELIVERY (paid orders)"]
     lines += [f"  {d['label']:<22} {d['orders']} ({pct(d['share'])})  fees {zar(d['fees_zar'])}" for d in r["delivery"]]
+    fu, rt = r["fulfilment"], r["returns"]
+
+    def num(v):
+        return "–" if v is None else f"{v:g}"
+    lines += ["", "FULFILMENT AND RETURNS",
+              f"  Sent this week   {fu['dispatched_in_week']}  ·  collected {fu['collected_in_week']}"
+              f"  ·  median {num(fu['median_days_to_dispatch'])} days from payment to dispatch",
+              f"  Waiting now      {fu['awaiting_dispatch_now']} paid, not sent"
+              + (f" (oldest {num(fu['oldest_waiting_days'])} days)" if fu["awaiting_dispatch_now"] else "")
+              + f"  ·  on the way {fu['on_the_way_now']}"]
+    lines += [f"  {c['label']:<22} sent {c['sent']}, delivered {c['delivered']}, median {num(c['median_days'])} days"
+              + (f", on time {c['on_time']} of {c['with_promise']} ({c['eta']})" if c["with_promise"] else "")
+              + (f", failed {c['failed']}" if c["failed"] else "") for c in fu["couriers"]]
+    lines += [f"  Returns          {rt['opened_in_week']} opened (rate {pct(rt['return_rate'])})"
+              + (": " + ", ".join(f"{k.replace('_', ' ')} {v}" for k, v in rt["reasons"].items()) if rt["reasons"] else ""),
+              f"  Decided          restocked {rt['restocked_in_week']} ({zar(rt['restocked_value_zar'])})"
+              f"  ·  written off {rt['written_off_in_week']} ({zar(rt['written_off_value_zar'])})"
+              f"  ·  open: {rt['awaiting_arrival_now']} not back yet, {rt['awaiting_decision_now']} to decide"]
     lines += ["", "PAYMENTS (attempts started this week)"]
     lines += [f"  {p['provider']:<8} started {p['started']}, paid {p['paid']}, failed {p['failed']}, pending {p['pending']}"
               f"  ·  success {pct(p['success_rate'])}" for p in r["payments"]] or ["  None"]

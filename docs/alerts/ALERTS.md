@@ -13,6 +13,7 @@ That page shows which settings are present and sends a test email. It never show
 |---|---|---|
 | Security | A payment notification failed its signature check; repeated wrong staff keys on the alerts page | |
 | Payments | A confirmed payment couldn't be applied (amount differs, or the order wasn't awaiting payment) | Unpaid orders holding items for 24+ hours; payments pending for 48+ hours |
+| Orders | | Paid orders not sent after 2 days; returned pieces waiting for a decision, or not back after 7 days |
 | Data | Personal data in the event log; the event log doesn't balance; logged orders missing from the database | Assistant handing off more than 30% of questions, or unsure more than 40% of the time (once there are 20+ questions); unknown pages; quarantined log lines |
 | GitHub | Shop tests or the bot training ("Train and Deploy Second Story Bot") failed on main; the nightly build check failed | |
 
