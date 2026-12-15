@@ -38,5 +38,11 @@
     "name": "catalog_version",
     "type": "STRING",
     "mode": "REQUIRED"
+  },
+  {
+    "name": "customer_key",
+    "type": "STRING",
+    "mode": "NULLABLE",
+    "description": "HMAC-SHA-256 of the normalised email (keyed; see store/privacy.py). Not reversible without the key, which never leaves the shop."
   }
 ]

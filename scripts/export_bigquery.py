@@ -13,7 +13,10 @@ It loads nothing. Loading is a separate, deliberate step (the printed `bq load` 
 sends data to Google Cloud.
 
 Personal data (POPIA, S6): customer name, email, phone and free-text notes never leave the shop.
-The browser session id is replaced by a one-way hash, so sessions can be counted, not traced.
+The browser session id is replaced by a one-way hash, so sessions can be counted, not traced (a plain
+hash is enough there: session ids are 128 random bits, so they can't be guessed and hashed back).
+Orders carry `customer_key`, an HMAC-SHA-256 of the normalised email (store/privacy.py), so repeat
+buyers can be counted without the email. It needs PII_HASH_KEY; without it the column is left empty.
 The orders database is opened read-only.
 """
 import argparse
@@ -31,8 +34,9 @@ from datetime import datetime, timezone
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from store.catalog import ROOT  # noqa: E402
 from scripts.events_report import check_line  # noqa: E402  (the same gates as the events report)
+from store.privacy import pii_key, pii_secret  # noqa: E402
 
-PIPELINE_VERSION = "bq-export-v1"
+PIPELINE_VERSION = "bq-export-v2"  # v2: orders.customer_key (keyed hash)
 SCHEMAS = os.path.join(ROOT, "db", "bigquery")
 
 # Columns that may leave the shop, per table. Anything not listed stays in the operational database.
@@ -92,7 +96,7 @@ def export_events(paths, out_dir):
             "days": sorted(by_day)}
 
 
-def export_tables(db_path, out_dir):
+def export_tables(db_path, out_dir, secret=None):
     if not os.path.exists(db_path):
         return {"skipped": f"no orders database at {db_path}"}
     summary = {}
@@ -103,10 +107,17 @@ def export_tables(db_path, out_dir):
             if table not in have:
                 continue
             rows = [dict(r) for r in db.execute(f"SELECT {', '.join(cols)} FROM {table}")]  # names from ALLOW only
+            if table == "orders":
+                # The email is read here only to derive the keyed hash; it is never written out.
+                emails = dict(db.execute("SELECT order_id, customer_email FROM orders").fetchall())
+                for r in rows:
+                    r["customer_key"] = pii_key("email", emails.get(r["order_id"]), secret)
             with open(os.path.join(out_dir, f"{table}.ndjson"), "w", encoding="utf-8") as f:
                 f.writelines(json.dumps({k: v for k, v in r.items() if v is not None}, separators=(",", ":")) + "\n"
                              for r in rows)
             summary[table] = {"rows": len(rows)}
+            if table == "orders":
+                summary[table]["customer_key"] = "on" if secret else "off: PII_HASH_KEY not set (32+ characters)"
         if "orders" in have:  # S7: totals to reconcile against BigQuery after loading
             summary["orders"]["sum_total_zar"] = db.execute("SELECT COALESCE(SUM(total), 0) FROM orders").fetchone()[0]
         if "payments" in have:
@@ -144,7 +155,7 @@ def main(argv=None):
     os.makedirs(out_dir, exist_ok=True)
     manifest = {"run_id": run_id, "pipeline_version": PIPELINE_VERSION,
                 "events": export_events(sorted(glob.glob(os.path.join(args.events_dir, "*.jsonl"))), out_dir),
-                "tables": export_tables(args.db, out_dir)}
+                "tables": export_tables(args.db, out_dir, pii_secret())}
     with open(os.path.join(out_dir, "manifest.json"), "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2)
     ev = manifest["events"]

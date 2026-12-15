@@ -59,7 +59,8 @@ Seen in passing, not changed: Finance's `database/security.py` sets a file-encry
 ```sql
 CREATE TABLE shop.accounts (
   account_id        uuid PRIMARY KEY,
-  email_norm        text NOT NULL UNIQUE,         -- lower-cased, trimmed
+  email             text NOT NULL,                -- normalised; needed to send sign-in links
+  email_key         text NOT NULL UNIQUE,         -- pii_key('email', ...): HMAC-SHA-256, used for every lookup
   email_verified_at timestamptz NOT NULL,         -- an account exists only once a link was opened
   display_name      text,                         -- optional, from checkout
   status            text NOT NULL CHECK (status IN ('active','closed')),
@@ -75,7 +76,7 @@ CREATE TABLE shop.account_sessions (             -- many browsers, one account
 );
 CREATE TABLE shop.sign_in_links (                -- one-time email links
   token_hash  text PRIMARY KEY,                   -- sha256 of the token; the token itself is never stored
-  email_norm  text NOT NULL,
+  email_key   text NOT NULL,                      -- the keyed hash, never the address
   expires_at  timestamptz NOT NULL,               -- 15 minutes
   used_at     timestamptz
 );
@@ -103,7 +104,7 @@ Migration rules, from the existing practice in `store/orders.py`:
 
 ### Claiming past orders (where mistakes would leak data)
 An order joins an account only if **both** hold:
-1. its `customer_email` equals the account's **verified** email; and
+1. its email's keyed hash equals the account's **verified** `email_key`; and
 2. it was placed from a session that is now linked to that account, **or** the shopper confirms the order from the verified-email link.
 
 A link sent to an address someone merely typed proves nothing until it's opened. Typing someone else's email at checkout must never reveal their other orders.
@@ -121,6 +122,11 @@ I've read "math ledger accounts" as: **every account's money reconciles exactly,
 If you meant something else, such as store credit, a wallet, or Finance-style categorised ledgers, the design changes; store credit in particular would be a regulated-looking balance and needs its own review.
 
 ## 7. Security and POPIA
+Follows `docs/privacy/PRIVACY_STANDARD.md`:
+- lookups and joins use `email_key` (keyed HMAC-SHA-256), never the address;
+- the address itself is kept only to send links;
+- accounts go on the security review register before go-live.
+
 - **Sign-in links:**
   - 32 random bytes; only the hash is stored; single use; valid 15 minutes;
   - at most 3 requests per email per hour;

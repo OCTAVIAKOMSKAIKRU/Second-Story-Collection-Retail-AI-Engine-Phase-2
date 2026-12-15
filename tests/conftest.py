@@ -13,7 +13,8 @@ from store.alerts import AlertConfig, Notifier  # noqa: E402
 def no_real_alerts(monkeypatch, tmp_path):
     """Every test, including ones that build their own app: no real ALERT_* setting or alerts folder is used."""
     for name in ("ALERT_TO", "ALERT_SMTP_USER", "ALERT_SMTP_PASSWORD", "ALERT_SMTP_HOST", "ALERT_SMTP_PORT",
-                 "ALERT_FROM", "ALERT_COOLDOWN_MINUTES", "OPS_KEY", "BOTLHALE_API_KEY", "BOTLHALE_ORG_ID"):
+                 "ALERT_FROM", "ALERT_COOLDOWN_MINUTES", "OPS_KEY", "BOTLHALE_API_KEY", "BOTLHALE_ORG_ID",
+                 "PII_HASH_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("ALERTS_DIR", str(tmp_path / "alerts-env"))
 
