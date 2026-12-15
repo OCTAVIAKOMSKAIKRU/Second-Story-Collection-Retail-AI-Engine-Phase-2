@@ -57,7 +57,8 @@ def test_existing_database_is_backed_up_before_tables_are_added(tmp_path, capsys
     backup = book.backup_path
     assert backup and os.path.dirname(backup) == str(tmp_path / "backups")
     assert "before-fulfilments-refunds-returns" in os.path.basename(backup)
-    assert stat.S_IMODE(os.stat(backup).st_mode) == 0o600            # it holds contact details
+    if os.name == "posix":                                            # Windows has no Unix modes
+        assert stat.S_IMODE(os.stat(backup).st_mode) == 0o600        # it holds contact details
     assert "fulfilments" not in tables(backup)                         # the copy is the database as it was
     with sqlite3.connect(backup) as copy, sqlite3.connect(db) as live:
         q = "SELECT * FROM orders"

@@ -163,7 +163,9 @@ class OrderBook:
         path = os.path.join(folder, f"{stem}-{stamp}-before-{'-'.join(adding)}.db")
         with closing(sqlite3.connect(path)) as copy:
             db.backup(copy)  # SQLite's online backup: a consistent copy even while the shop is running
-        os.chmod(path, 0o600)  # it holds customer contact details, like the database itself
+        # It holds customer contact details. On Linux and macOS this makes it owner-only; Windows ignores the
+        # mode, and the file is protected by the folder's permissions (a user profile is private by default).
+        os.chmod(path, 0o600)
         print(f"orders: backed up {self.db_path} to {path} before adding table(s) {', '.join(adding)}", file=sys.stderr)
         return path
 
