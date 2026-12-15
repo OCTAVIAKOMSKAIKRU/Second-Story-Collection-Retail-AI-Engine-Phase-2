@@ -94,8 +94,9 @@
     post("/api/cart/quote", { items: readCart() }).then(function (r) {
       var hasItems = renderLines(cartView, r.body, true);
       if (hasItems) {
-        cartView.appendChild(el("p", { text: "Delivery is chosen at checkout." }));
-        cartView.appendChild(el("a", { className: "button", href: "/checkout", text: "Checkout" }));
+        var range = cartView.getAttribute("data-delivery-range");
+        cartView.appendChild(el("p", { className: "cart-delivery", text: range ? "Delivery: " + range + ". You choose at checkout." : "Delivery is chosen at checkout." }));
+        cartView.appendChild(el("a", { className: "button button-wide", href: "/checkout", text: "Checkout · " + rand(r.body.subtotal) + " + delivery" }));
       }
     }).catch(function () { cartView.textContent = "We couldn't load your cart. Please refresh the page."; });
   }
@@ -104,12 +105,16 @@
   // ---- checkout ---------------------------------------------------------------------------
   var form = document.querySelector("[data-checkout-form]");
   var summary = document.querySelector("[data-checkout-summary]");
+  var placeLabel = "Place order";
   function selectedDelivery() { var r = form && form.querySelector("input[name=delivery_id]:checked"); return r ? r.value : null; }
   function loadSummary() {
     if (!summary) return;
     post("/api/cart/quote", { items: readCart(), delivery_id: selectedDelivery() }).then(function (r) {
       var hasItems = renderLines(summary, r.body, false);
       form.hidden = !hasItems;
+      var place = form.querySelector("[data-place-order]");
+      placeLabel = hasItems && r.body.delivery_id ? "Place order · " + rand(r.body.total) : "Place order";
+      if (!place.disabled) place.textContent = placeLabel;
     });
   }
   if (form) {
@@ -141,7 +146,7 @@
       }).catch(function () {
         err.textContent = "We couldn't reach the shop. Your cart is safe; please try again.";
         err.hidden = false;
-      }).then(function () { btn.disabled = false; btn.textContent = "Place order"; });
+      }).then(function () { btn.disabled = false; btn.textContent = placeLabel; });
     });
   }
 
@@ -170,6 +175,13 @@
       });
     });
   }
+
+  // ---- WhatsApp: which point in the journey brought someone to a conversation ---------------
+  document.addEventListener("click", function (e) {
+    var a = e.target.closest && e.target.closest("[data-wa]");
+    if (a) post("/api/events", { event_type: "whatsapp_opened", frame: frame, item_id: productId || null,
+                                 reason: a.getAttribute("data-wa") }).catch(function () {});
+  });
 
   // ---- motion preferences -----------------------------------------------------------------
   var CALM = window.matchMedia && (window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
@@ -299,6 +311,8 @@
   function saveChat(entry) {
     try { var c = readChat(); c.push(entry); sessionStorage.setItem(CHAT_KEY, JSON.stringify(c.slice(-30))); } catch (e) { /* storage off: fine */ }
   }
+  // A server-built WhatsApp link (with the shopper's question already typed) is the only link a reply can carry.
+  var WA_URL = /^https:\/\/wa\.me\/\d{11}(\?text=[A-Za-z0-9%._~-]*)?$/;
   function linkify(text) {
     // Only https://wa.me links (the handoff) become links; everything else stays plain text.
     var parts = String(text).split(/(https:\/\/wa\.me\/\d+)/);
@@ -316,7 +330,29 @@
     var who = entry.who, extra = entry.extra || {};
     var li = el("li", { className: "msg msg-" + who + (extra.handoff ? " is-handoff" : "") + (animate && !CALM ? " is-new" : "") });
     if (who === "bot" && extra.handoff) li.appendChild(el("span", { className: "msg-flag", text: "Passing you to a person" }));
-    li.appendChild(el("p", { className: "msg-text" }, who === "bot" ? linkify(entry.text) : [entry.text]));
+    var wa = who === "bot" && extra.handoff && WA_URL.test(extra.whatsapp || "") ? extra.whatsapp : null;
+    var text = wa ? String(entry.text).replace(/\s*https:\/\/wa\.me\/\d+\s*$/, "") : entry.text;
+    var textNode = el("p", { className: "msg-text" }, who === "bot" ? linkify(text) : [text]);
+    li.appendChild(textNode);
+    if (who === "bot" && extra.lang_label && extra.reply_en) {
+      // Translated replies say so, and the English original (what our records say) is one tap away.
+      var showing = false;
+      var swap = el("button", { type: "button", className: "msg-lang-toggle", text: "Show English" });
+      swap.addEventListener("click", function () {
+        showing = !showing;
+        textNode.textContent = "";
+        (showing ? linkify(extra.reply_en.replace(/\s*https:\/\/wa\.me\/\d+\s*$/, "")) : linkify(text)).forEach(function (n) {
+          textNode.appendChild(typeof n === "string" ? document.createTextNode(n) : n);
+        });
+        swap.textContent = showing ? "Show " + extra.lang_label : "Show English";
+      });
+      li.appendChild(el("p", { className: "msg-lang" }, [el("span", { text: "Translated into " + extra.lang_label + " by Botlhale AI" }), swap]));
+    }
+    if (wa) {
+      li.appendChild(el("a", { href: wa, target: "_blank", rel: "noopener", className: "msg-handoff-link", "data-wa": "handoff",
+                               text: "Continue on WhatsApp" }));
+      li.appendChild(el("span", { className: "msg-handoff-note", text: "Your question is already typed in; you choose whether to send it." }));
+    }
     if (extra.items && extra.items.length) {
       li.appendChild(el("ul", { className: "msg-items" }, extra.items.map(function (i) {
         return el("li", {}, [el("a", { className: "msg-item", href: "/item/" + encodeURIComponent(i.id) }, [
@@ -332,7 +368,9 @@
     log.scrollTop = log.scrollHeight;
   }
   function say(who, text, extra) {
-    var entry = { who: who, text: String(text), extra: extra ? { handoff: !!extra.handoff, items: extra.items || [], sources: extra.sources || [] } : null };
+    var entry = { who: who, text: String(text), extra: extra ? { handoff: !!extra.handoff, items: extra.items || [], sources: extra.sources || [],
+                                                                 whatsapp: extra.whatsapp || null,
+                                                                 lang_label: extra.lang_label || null, reply_en: extra.reply_en || null } : null };
     saveChat(entry);
     render(entry, true);
   }

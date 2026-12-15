@@ -14,10 +14,17 @@ _PATTERNS = [
 MAX_LOGGED_CHARS = 200
 
 
-def scrub(text):
-    """Return text with emails, phone numbers and long digit runs replaced, trimmed for logging."""
+def redact(text):
+    """Text with emails, phone numbers and long digit runs replaced, whitespace tidied, not trimmed.
+
+    Used before a shopper's words leave the shop (e.g. to a translation service), as well as for logs.
+    """
     out = str(text or "")
     for token, pattern in _PATTERNS:
         out = pattern.sub(token, out)
-    out = " ".join(out.split())
-    return out[:MAX_LOGGED_CHARS]
+    return " ".join(out.split())
+
+
+def scrub(text):
+    """Return text with emails, phone numbers and long digit runs replaced, trimmed for logging."""
+    return redact(text)[:MAX_LOGGED_CHARS]

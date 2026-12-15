@@ -18,12 +18,14 @@ EVENT_TYPES = {
     "page_view", "product_view", "add_to_cart", "remove_from_cart",
     "chat_question", "checkout_started", "order_placed", "order_rejected",
     "payment_started", "payment_checked", "webhook_received", "webhook_rejected",
-    "refund_updated", "fulfilment_updated", "return_updated",
+    "refund_updated", "fulfilment_updated", "return_updated", "whatsapp_opened",
 }
-CLIENT_EVENT_TYPES = {"add_to_cart", "remove_from_cart", "checkout_started"}  # the browser may send only these
+CLIENT_EVENT_TYPES = {"add_to_cart", "remove_from_cart", "checkout_started", "whatsapp_opened"}  # the browser may send only these
+# Where in the journey a WhatsApp link was opened (sent as "reason"); anything else is dropped.
+WHATSAPP_TOUCHPOINTS = {"product", "assistant", "handoff", "checkout", "order", "footer"}
 FRAMES = {"01_Home", "02_Shop", "03_Product", "04_Cart", "05_Checkout", "06_Order", "07_About", "08_Policies"}
 FIELDS = ("item_id", "order_id", "confidence", "handoff", "sources", "kb_version", "query", "reason", "value_zar",
-          "provider", "outcome")
+          "provider", "outcome", "lang")
 
 _lock = threading.Lock()
 

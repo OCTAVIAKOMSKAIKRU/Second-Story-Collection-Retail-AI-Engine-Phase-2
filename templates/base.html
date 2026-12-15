@@ -40,6 +40,7 @@
     <div>
       <p>Woodstock, Cape Town</p>
       <p><a href="{{ url_for('policies') }}">Delivery, grading &amp; warranty</a></p>
+      {% set wa = whatsapp("Hi Second Story! ") %}{% if wa %}<p><a href="{{ wa }}" target="_blank" rel="noopener" data-wa="footer">WhatsApp us</a></p>{% endif %}
     </div>
     <p class="footer-small">Part of The Second Story: building systems that empower creators, homeowners and learners.</p>
   </footer>
@@ -52,7 +53,8 @@
         <span class="assistant-mark" aria-hidden="true"><span></span></span>
         <div>
           <p class="assistant-title" id="assistant-title">Shop assistant</p>
-          <p class="assistant-note">Answers from our listings and policies. If I'm not sure, I'll say so.</p>
+          <p class="assistant-note">Answers from our listings and policies. If I'm not sure, I'll say so.{% if multilingual %}
+            Ask in English, isiZulu, Afrikaans, Sesotho or any South African language.{% endif %}</p>
         </div>
         <button class="assistant-icon" type="button" data-assistant-clear title="Start over" aria-label="Clear the conversation">&#8635;</button>
         <button class="assistant-icon" type="button" data-assistant-close title="Close" aria-label="Close the assistant">&#10005;</button>
@@ -67,6 +69,8 @@
           {% set asks = ["How do you grade pieces?", "What are the delivery options?", "Can I collect in Woodstock?", "How do I pay?"] %}
         {% endif %}
         {% for q in asks %}<button type="button" class="assistant-chip" data-ask="{{ q }}">{{ q }}</button>{% endfor %}
+        {% set wa = whatsapp("Hi Second Story! " ~ ("I'm looking at the " ~ item.title ~ " (" ~ item.id ~ "). " if on_item else "")) %}
+        {% if wa %}<a class="assistant-chip is-wa" href="{{ wa }}" target="_blank" rel="noopener" data-wa="assistant">Talk to a person</a>{% endif %}
       </div>
       <form class="assistant-form" data-assistant-form>
         <label class="sr-only" for="assistant-input">Your question</label>
