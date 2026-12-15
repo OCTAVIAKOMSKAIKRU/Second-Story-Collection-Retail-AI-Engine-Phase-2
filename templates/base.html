@@ -45,23 +45,40 @@
   </footer>
 
   {% block assistant %}
+  {% set on_item = frame == '03_Product' and item is defined %}
   <aside class="assistant" data-assistant aria-label="Shop assistant">
-    <button class="assistant-toggle" type="button" aria-expanded="false" aria-controls="assistant-panel" data-assistant-toggle>
-      Ask about a piece
-    </button>
-    <div class="assistant-panel" id="assistant-panel" hidden>
+    <div class="assistant-panel" id="assistant-panel" role="dialog" aria-labelledby="assistant-title" hidden>
       <div class="assistant-head">
-        <p class="assistant-title">Shop assistant</p>
-        <p class="assistant-note">Answers come from our listings and store policies. If I'm not sure, I'll say so.</p>
+        <span class="assistant-mark" aria-hidden="true"><span></span></span>
+        <div>
+          <p class="assistant-title" id="assistant-title">Shop assistant</p>
+          <p class="assistant-note">Answers from our listings and policies. If I'm not sure, I'll say so.</p>
+        </div>
+        <button class="assistant-icon" type="button" data-assistant-clear title="Start over" aria-label="Clear the conversation">&#8635;</button>
+        <button class="assistant-icon" type="button" data-assistant-close title="Close" aria-label="Close the assistant">&#10005;</button>
       </div>
+      {% if on_item %}<p class="assistant-context">About <strong>{{ item.title }}</strong> · Grade {{ item.grade }}</p>{% endif %}
       <ol class="assistant-log" data-assistant-log aria-live="polite"></ol>
+      <p class="assistant-typing" data-assistant-typing hidden><span aria-hidden="true"><i></i><i></i><i></i></span><span class="sr-only">The assistant is answering</span></p>
+      <div class="assistant-suggest" data-assistant-suggest aria-label="Suggested questions">
+        {% if on_item %}
+          {% set asks = ["Does it have any marks?", "What grade is it?", "How much is delivery?", "Is there a warranty?"] %}
+        {% else %}
+          {% set asks = ["How do you grade pieces?", "What are the delivery options?", "Can I collect in Woodstock?", "How do I pay?"] %}
+        {% endif %}
+        {% for q in asks %}<button type="button" class="assistant-chip" data-ask="{{ q }}">{{ q }}</button>{% endfor %}
+      </div>
       <form class="assistant-form" data-assistant-form>
         <label class="sr-only" for="assistant-input">Your question</label>
         <input id="assistant-input" name="message" maxlength="500" autocomplete="off"
-               placeholder="{% if frame == '03_Product' %}Is it scratched? How big is it?{% else %}Do you deliver to Durban?{% endif %}" required>
-        <button type="submit">Ask</button>
+               placeholder="{% if on_item %}Ask about this piece{% else %}Ask about a piece, grading or delivery{% endif %}" required>
+        <button type="submit" aria-label="Send">&#8594;</button>
       </form>
     </div>
+    <button class="assistant-toggle" type="button" aria-expanded="false" aria-controls="assistant-panel" data-assistant-toggle>
+      <span class="assistant-toggle-dot" aria-hidden="true"></span>
+      <span data-assistant-label>{% if on_item %}Ask about this piece{% else %}Ask about a piece{% endif %}</span>
+    </button>
   </aside>
   {% endblock %}
 </body>
