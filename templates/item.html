@@ -30,6 +30,14 @@
     {% else %}
     <p class="status">This piece has been {{ 'reserved' if item.availability == 'reserved' else 'sold' }}.</p>
     {% endif %}
+    {% if item.availability == 'available' %}
+      {% set wa = whatsapp("Hi Second Story! I'm interested in the " ~ item.title ~ " (" ~ item.id ~ ", R" ~ "{:,}".format(item.price_zar) ~ "). ") %}
+      {% set wa_label = "Ask about it on WhatsApp" %}
+    {% else %}
+      {% set wa = whatsapp("Hi Second Story! I missed the " ~ item.title ~ " (" ~ item.id ~ "). Please let me know if something similar comes in.") %}
+      {% set wa_label = "Tell me when something similar comes in" %}
+    {% endif %}
+    {% if wa %}<a class="wa-link" href="{{ wa }}" target="_blank" rel="noopener" data-wa="product">{{ wa_label }}</a>{% endif %}
 
     <div class="delivery-box">
       <h2>Delivery</h2>

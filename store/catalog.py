@@ -6,6 +6,8 @@ import json
 import os
 from dataclasses import dataclass
 
+from store.whatsapp import wa_digits
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOG_PATH = os.path.join(ROOT, "data", "catalog.json")
 FACTS_PATH = os.path.join(ROOT, "data", "store_facts.json")
@@ -92,6 +94,9 @@ def check_facts(facts):
     for key in ("delivery_options", "grades", "facts"):
         if not facts.get(key):
             problems.append(f"store facts missing {key}")
+    wa = (facts.get("contact") or {}).get("whatsapp")
+    if wa and not wa_digits(wa):
+        problems.append(f"store facts contact.whatsapp {wa!r} is not a South African number")
     ids = [f.get("id") for f in facts.get("facts", [])]
     if len(ids) != len(set(ids)):
         problems.append("store facts have duplicate ids")
