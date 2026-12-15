@@ -1,0 +1,26 @@
+# Keep the image to what the shop runs. Never send secrets or customer data to the build.
+.git
+.github
+.env
+.env.*
+.venv
+venv
+**/__pycache__
+.pytest_cache
+data/store.db*
+data/events
+data/runs
+data/alerts
+data/backups
+data/exports
+data/translate_usage.json*
+# Phase 2 intent model and installers: not needed to run the shop
+main.py
+checkpoint
+model.tflearn.*
+data_processed.pickle
+miniconda.exe
+market_intelligence.csv
+simulate_ux.py
+tests
+docs
