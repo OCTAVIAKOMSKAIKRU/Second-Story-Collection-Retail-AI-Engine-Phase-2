@@ -2,7 +2,7 @@
 {% block main %}
 {% set live_pay = payment_providers.get('ozow') or payment_providers.get('peach') %}
 {% set demo_pay = payment_providers.get('demo') %}
-<section class="hero">
+<section class="hero" data-surface="dark">
   <div class="hero-circles" aria-hidden="true"><span></span><span></span></div>
   <div class="hero-inner">
     <h1 class="hero-word"><span>The</span><br><span>Second</span><br><span>Story</span></h1>
@@ -110,6 +110,10 @@
       </div>
     </article>
   </div>
+  <p class="journey-cta">
+    <a class="button" href="{{ url_for('shop') }}">Browse the collection</a>
+    <span>Each piece is one of a kind: when it's gone, it's gone.</span>
+  </p>
 </section>
 
 <section class="band">

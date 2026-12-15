@@ -198,7 +198,19 @@
     var steps = journey.querySelectorAll("[data-step]");
     var panels = journey.querySelectorAll("[data-panel]");
     var playBtn = journey.querySelector("[data-journey-toggle]");
-    var STEP_MS = 5200, current = 0, timer = null, playing = !CALM, inView = false, held = false;
+    var STEP_MS = 3400, current = 0, timer = null, playing = !CALM, inView = false, held = false;
+    var fill = journey.querySelector(".flow-fill"), track = journey.querySelector(".flow-track"), glide = null;
+    // The progress line never stops while playing: it settles on the current step, then
+    // creeps linearly towards the next one for the rest of the step, so the hand-off is seamless.
+    function setFill(value, ms, ease) {
+      journey.style.setProperty("--flow-dur", ms + "ms");
+      journey.style.setProperty("--flow-ease", ease || "cubic-bezier(.2,.7,.2,1)");
+      journey.style.setProperty("--flow-progress", String(value));
+    }
+    function freezeFill() {
+      cancelAnimationFrame(glide);
+      if (fill && track && track.offsetWidth) setFill(fill.offsetWidth / track.offsetWidth, 0);
+    }
     journey.classList.add("is-live");
     function show(n) {
       current = (n + steps.length) % steps.length;
@@ -212,11 +224,20 @@
         p.hidden = i !== current;
         if (i === current) { p.classList.remove("is-playing"); void p.offsetWidth; p.classList.add("is-playing"); }
       });
-      journey.style.setProperty("--flow-progress", String(current / (steps.length - 1)));
+      setFill(current / (steps.length - 1), 450);
     }
     function schedule() {
       clearTimeout(timer);
-      if (playing && inView && !held) timer = setTimeout(function () { show(current + 1); schedule(); }, STEP_MS);
+      var last = steps.length - 1;
+      if (!playing) { cancelAnimationFrame(glide); setFill(current / last, 450); return; }  // paused: settle on the step
+      if (!inView || held) { freezeFill(); return; }  // held: stop the line exactly where it is
+      timer = setTimeout(function () { show(current + 1); schedule(); }, STEP_MS);
+      if (current < last) {
+        cancelAnimationFrame(glide);
+        glide = requestAnimationFrame(function () {
+          glide = requestAnimationFrame(function () { setFill((current + 1) / last, STEP_MS - 450, "linear"); });
+        });
+      }
     }
     function setPlaying(on) {
       playing = on;
@@ -240,6 +261,25 @@
     } else { inView = true; }
     show(0);
     setPlaying(playing);
+  }
+
+  // ---- the launcher flips to its light form over dark sections, so it never sinks into them --
+  var launcher = document.querySelector("[data-assistant]");
+  var darks = document.querySelectorAll("[data-surface='dark']");
+  if (launcher && darks.length) {
+    var ticking = false;
+    var checkSurface = function () {
+      ticking = false;
+      var btn = launcher.querySelector("[data-assistant-toggle]");
+      var r = (btn && btn.offsetParent ? btn : launcher).getBoundingClientRect();
+      var y = r.top + r.height / 2, onDark = false;
+      darks.forEach(function (d) { var b = d.getBoundingClientRect(); if (y >= b.top && y <= b.bottom) onDark = true; });
+      launcher.classList.toggle("on-dark", onDark);
+    };
+    var queue = function () { if (!ticking) { ticking = true; requestAnimationFrame(checkSurface); } };
+    window.addEventListener("scroll", queue, { passive: true });
+    window.addEventListener("resize", queue);
+    checkSurface();
   }
 
   // ---- assistant --------------------------------------------------------------------------

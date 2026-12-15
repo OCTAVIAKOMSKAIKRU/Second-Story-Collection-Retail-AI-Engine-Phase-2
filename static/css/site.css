@@ -160,9 +160,13 @@ input[aria-invalid="true"] { border-color: #8a2f1d; }
 .assistant { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 40; display: flex; flex-direction: column; align-items: flex-end; gap: .75rem; }
 .assistant-toggle { display: inline-flex; align-items: center; gap: .6rem; background: var(--ink); color: var(--paper); border: 0; border-radius: 999px;
   padding: .85rem 1.3rem .85rem 1rem; font: 600 .9rem var(--text); cursor: pointer; box-shadow: 0 8px 24px rgba(51, 59, 48, .28);
-  transition: transform .25s var(--ease), background .25s; }
+  transition: transform .25s var(--ease), background .35s ease, color .35s ease, box-shadow .35s ease; }
 .assistant-toggle:hover { transform: translateY(-2px); background: var(--moss); }
 .assistant-toggle[aria-expanded="true"] { background: var(--moss); }
+.assistant.on-dark .assistant-toggle { background: var(--paper); color: var(--ink); box-shadow: 0 8px 24px rgba(0, 0, 0, .35); }
+.assistant.on-dark .assistant-toggle:hover { background: var(--sage-1); }
+.assistant.on-dark .assistant-toggle-dot { background: var(--moss); }
+.assistant.on-dark .assistant-toggle-dot::after { border-color: var(--moss); }
 .assistant-toggle-dot { position: relative; width: .6rem; height: .6rem; border-radius: 50%; background: var(--olive); }
 .assistant-toggle-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; border: 1px solid var(--olive); animation: ring 2.6s ease-out 3; }
 .assistant-panel { width: min(400px, calc(100vw - 2.5rem)); max-height: min(620px, calc(100vh - 7rem)); display: flex; flex-direction: column;
@@ -267,7 +271,7 @@ a.msg-chip:hover { background: var(--sage-1); color: var(--ink); }
 .flow-label { font-size: .85rem; letter-spacing: .04em; }
 .flow-track { position: absolute; top: calc(1.3rem - 1px); left: 12.5%; right: 12.5%; height: 2px; background: var(--sage-1); }
 .flow-fill { position: absolute; left: 0; top: -1px; height: 4px; width: calc(var(--flow-progress, 0) * 100%); border-radius: 2px;
-  background: repeating-linear-gradient(90deg, var(--clay) 0 14px, transparent 14px 28px); transition: width .9s var(--ease); animation: flow 1s linear infinite; }
+  background: repeating-linear-gradient(90deg, var(--clay) 0 14px, transparent 14px 28px); transition: width var(--flow-dur, .5s) var(--flow-ease, var(--ease)); animation: flow 1s linear infinite; }
 .flow-panels { margin-top: 3.25rem; display: grid; gap: 1.5rem; }
 .flow-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; }
 .flow-copy h3 { font-size: clamp(1.6rem, 3vw, 2.3rem); }
@@ -282,7 +286,8 @@ a.msg-chip:hover { background: var(--sage-1); color: var(--ink); }
 .journey-band.is-live .flow-step.is-current .flow-label { font-weight: 600; }
 .journey-band.is-paused .flow-fill, .journey-band.is-paused .flow-n::after { animation-play-state: paused; }
 .journey-band:not(.is-live) .flow-track { display: none; }
-.journey-band.is-live .flow-panel.is-playing .flow-copy { animation: rise .6s var(--ease) both; }
+.journey-band.is-live .flow-panel.is-playing .flow-copy { animation: rise .45s var(--ease) both; }
+.journey-band.is-live .flow-panel.is-playing .flow-scene { animation: show-late .35s ease both; }
 
 /* scenes: each plays its moment when its step becomes current */
 .scene-q, .scene-a { margin: 0; max-width: 85%; padding: .6rem .85rem; border-radius: 14px; font-size: .92rem; position: relative; }
@@ -295,10 +300,10 @@ a.msg-chip:hover { background: var(--sage-1); color: var(--ink); }
 .scene-typing, .scene-answer, .scene-chips { grid-area: 1 / 1; }
 .scene-chips { grid-area: 2 / 1; }
 .scene-answer { display: block; }
-.is-playing .scene-q { animation: msg-in .5s var(--ease) .2s both; }
-.is-playing .scene-a { animation: msg-in .5s var(--ease) .8s both; }
-.is-playing .scene-typing { animation: fade-out .25s ease 2s both; }
-.is-playing .scene-answer, .is-playing .scene-chips { animation: show-late .4s var(--ease) 2s both; }
+.is-playing .scene-q { animation: msg-in .35s var(--ease) .05s both; }
+.is-playing .scene-a { animation: msg-in .35s var(--ease) .35s both; }
+.is-playing .scene-typing { animation: fade-out .2s ease 1s both; }
+.is-playing .scene-answer, .is-playing .scene-chips { animation: show-late .3s var(--ease) 1s both; }
 @keyframes fade-out { to { opacity: 0; visibility: hidden; } }
 @keyframes show-late { from { opacity: 0; } to { opacity: 1; } }
 .journey-band:not(.is-live) .scene-typing { visibility: hidden; }
@@ -312,8 +317,8 @@ a.msg-chip:hover { background: var(--sage-1); color: var(--ink); }
 .scene-stamp { padding: .35rem .9rem; border: 2px solid var(--moss); color: var(--moss); border-radius: 6px; font: 400 1.2rem/1 var(--display); letter-spacing: .12em; transform: rotate(-4deg); background: var(--paper); }
 .scene-other { font-size: .8rem; color: var(--moss); }
 .scene-other b { color: var(--clay); }
-.is-playing .scene-stamp { animation: stamp .5s var(--ease) .7s both; }
-.is-playing .scene-other { animation: show-late .4s ease 1.5s both; }
+.is-playing .scene-stamp { animation: stamp .4s var(--ease) .3s both; }
+.is-playing .scene-other { animation: show-late .3s ease .8s both; }
 @keyframes stamp { from { opacity: 0; transform: rotate(-4deg) scale(1.8); } to { opacity: 1; transform: rotate(-4deg) scale(1); } }
 
 .scene-pay { align-items: center; }
@@ -325,9 +330,9 @@ a.msg-chip:hover { background: var(--sage-1); color: var(--ink); }
 .journey-band:not(.is-live) .scene-waiting { opacity: 0; }
 .journey-band:not(.is-live) .scene-done { opacity: 1; }
 .journey-band:not(.is-live) .scene-spin { border-color: var(--moss); background: var(--moss); }
-.is-playing .scene-spin { animation: spin .8s linear 0s 2, done 0s linear 1.6s both; }
-.is-playing .scene-waiting { animation: fade-out .2s ease 1.6s both; }
-.is-playing .scene-done { animation: show-late .3s ease 1.6s both; }
+.is-playing .scene-spin { animation: spin .5s linear 0s 2, done 0s linear 1s both; }
+.is-playing .scene-waiting { animation: fade-out .15s ease 1s both; }
+.is-playing .scene-done { animation: show-late .25s ease 1s both; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @keyframes done { to { border-color: var(--moss); background: var(--moss); } }
 
@@ -337,8 +342,10 @@ a.msg-chip:hover { background: var(--sage-1); color: var(--ink); }
 .scene-legs { display: flex; justify-content: space-between; font-size: .78rem; }
 .scene-legs b { font-weight: 500; }
 .scene-ref { font-family: ui-monospace, Menlo, monospace; font-size: .8rem; color: var(--moss); }
-.is-playing .scene-parcel { animation: travel 2.6s var(--ease) .3s both; }
+.is-playing .scene-parcel { animation: travel 1.7s var(--ease) .1s both; }
 @keyframes travel { from { left: 0; } to { left: 100%; } }
+
+.journey-cta { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem 1.5rem; margin: 2.5rem 0 0; color: var(--moss); font-size: .92rem; }
 
 @media (max-width: 760px) {
   .flow-panel { grid-template-columns: 1fr; gap: 1.25rem; }
