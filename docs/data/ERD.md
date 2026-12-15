@@ -3,7 +3,7 @@
 Status, 2026-12-15:
 - **Built:** the shop tables, keys and checks.
 - **Loaded on GCP:** synthetic data only (section 6).
-- **Proposed:** the accounts layer and the cross-product keys. These are marked *proposed* and need the decisions in `docs/accounts/ACCOUNTS_DESIGN.md` section 9.
+- **Proposed:** the accounts layer and the consent-only link between products. These are marked *proposed* and need the decisions in `docs/accounts/ACCOUNTS_DESIGN.md` section 9.
 - **Not covered:** Home Discovery. That repo was not inspected in this session.
 - **Finance:** shown from its code at commit `5141425`.
 
@@ -126,11 +126,19 @@ Each rule is an equation. It is enforced where data is written, and checked agai
 
 Why `customer_key` and `email_key` are the same function: when accounts arrive, older guest orders join to the account without anyone looking at an email address. This is the backfill path below.
 
-## 5. Across products (proposed)
+## 5. Across products (proposed, consent first)
+Each product keeps its own identity and its own data (group rules 6–8). Products are **not** joinable by default:
+
+- Each product hashes emails with **its own secret**. The shop uses `PII_HASH_KEY`; Finance would use a different one. The same person therefore gets unrelated keys in each product, and BigQuery cannot join them, even if both datasets sit in one project.
+- A link between products exists only as a **consent grant**. It is created when the customer asks for it inside the product that holds the data. It covers one narrow purpose (for example, "send my affordability figure to Home Discovery"), and the customer can revoke it.
+- What crosses is the **result** the purpose needs, stored with its assumptions and calculation date (for example, one monthly affordability figure). It is never raw rows, a ledger or an email address.
+
 ```mermaid
 erDiagram
-    PERSON_KEY ||--o{ SHOP_ACCOUNT : "email_key (HMAC)"
-    PERSON_KEY ||--o{ FINANCE_USER : "email_key (HMAC), after migration"
+    SHOP_ACCOUNT ||--o{ CONSENT_GRANT : "customer authorises"
+    FINANCE_USER ||--o{ CONSENT_GRANT : "customer authorises"
+    CONSENT_GRANT ||--o{ SHARED_RESULT : "permits exactly"
+    FINANCE_USER ||--o{ USER_SESSION : "signs in"
     FINANCE_USER ||--o{ USER_SESSION : "signs in"
     FINANCE_USER ||--o{ DOCUMENT : "uploads (file_hash = dedupe)"
     DOCUMENT ||--o{ TRANSACTION : "parsed into"
@@ -156,8 +164,23 @@ erDiagram
         int receipt_id PK
         decimal total_amount
     }
-    PERSON_KEY {
-        string email_key PK "HMAC; no table stores the email beside it"
+    SHOP_ACCOUNT {
+        uuid account_id PK "proposed"
+        string email_key "HMAC with the shop's own secret"
+    }
+    CONSENT_GRANT {
+        uuid grant_id PK
+        string from_product "holds the data"
+        string to_product "receives the result"
+        string purpose "one narrow use"
+        timestamp granted_at
+        timestamp revoked_at "null while active"
+    }
+    SHARED_RESULT {
+        uuid result_id PK
+        uuid grant_id FK
+        string kind "e.g. monthly affordability"
+        string assumptions "and calculation date"
     }
 ```
 
@@ -169,7 +192,9 @@ As far as this read of `db_manager.py` shows, neither is enforced as a database 
 
 A category on a transaction is a label. It does not make the line reconciled or verified (Thabang's standard). A `receipt_matched` row is the only "verified" state Finance has.
 
-There is no shared table between products, and there shouldn't be one. Products share **a key function**, not a database. That is the "domino": once the domain and Workspace exist, every product writes `email_key` the same way and BigQuery joins them. No product reads another's tables.
+There is no shared table between products, and there shouldn't be one. What can be shared is the group's **way of working**: the same hashing standard (keyed HMAC, S6), the same consent pattern, and later one sign-in service once the domain and Workspace exist. That is the domino. Shared sign-in says *who you are*; it does not open another product's records. Each product still decides, through a grant, what you have allowed it to send.
+
+Within the shop, `customer_key` and the proposed `email_key` stay the same function, so guest orders can join a shop account (section 4). That join stays inside one product.
 
 ## 6. Validation, backfill and QA/QC as part of the flow
 ```
