@@ -1,5 +1,5 @@
 name: Shop alerts
-# Emails ALERT_TO when the shop's checks fail on main, runs the nightly build check, and sends a test
+# Emails ALERT_TO when the shop's tests or the bot training fail on main, runs the nightly build check, and sends a test
 # email on demand. Needs three repository secrets: ALERT_TO, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD
 # (see docs/alerts/ALERTS.md). Live-data alerts (payments, event log) run where the shop runs, not here:
 # GitHub can't see the orders database or the event log.
@@ -15,7 +15,7 @@ on:
   schedule:
     - cron: "17 3 * * *"  # 05:17 South African time, daily
   workflow_run:
-    workflows: ["Shop tests"]
+    workflows: ["Shop tests", "Train and Deploy Second Story Bot"]
     types: [completed]
     branches: [main]
 
@@ -45,7 +45,7 @@ jobs:
       - name: Send a test email to ALERT_TO
         run: python scripts/alerts_check.py --test
 
-  tests-failed-on-main:
+  checks-failed-on-main:
     if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -58,7 +58,8 @@ jobs:
       - name: Email the failure
         env:
           RUN_URL: ${{ github.event.workflow_run.html_url }}  # passed as data, never pasted into the script
-        run: python scripts/alerts_check.py --ci-failed "$RUN_URL" --what "Shop tests"
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: python scripts/alerts_check.py --ci-failed "$RUN_URL" --what "$WORKFLOW"
 
   nightly-check:
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'nightly-check')
