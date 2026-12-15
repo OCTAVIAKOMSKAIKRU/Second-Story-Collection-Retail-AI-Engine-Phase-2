@@ -3,7 +3,9 @@
 {% block main %}
 <section class="band narrow">
   <h1 class="page-title">Your cart</h1>
-  <div data-cart-view>
+  {% set paid = store.facts.delivery_options | selectattr("fee_zar") | map(attribute="fee_zar") | list %}
+  {% set free = store.facts.delivery_options | rejectattr("fee_zar") | map(attribute="label") | list %}
+  <div data-cart-view data-delivery-range="{% if free %}free ({{ free | join(', ') }}){% if paid %} or {% endif %}{% endif %}{% if paid %}R{{ paid | min }}–R{{ paid | max }}{% endif %}">
     <p class="empty">Loading your cart…</p>
   </div>
   <noscript><p>The cart needs JavaScript switched on.</p></noscript>

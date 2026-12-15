@@ -5,6 +5,8 @@
     "note": "The ONE place business facts live (standard S11). The assistant, product pages and checkout all read from here, so they cannot contradict each other. status=owner_to_confirm means the fact came from earlier project material and the owner has not yet confirmed it for launch.",
     "sources": "README.md logistics section; data/basic_ecom.json responses. The basic_ecom shipping line '3-5 days, free over R1000' contradicted the README and was NOT carried over."
   },
+  "contact": {"whatsapp": "064 839 7937", "status": "confirmed",
+              "note": "The shop's WhatsApp, given by the owner on 2026-12-15. Used only for click-to-chat links; the WHATSAPP_NUMBER env var overrides it."},
   "delivery_options": [
     {"id": "paxi", "label": "PAXI", "fee_zar": 60, "eta": "7-9 days", "detail": "Collect from a PAXI point near you."},
     {"id": "postnet", "label": "Postnet", "fee_zar": 100, "eta": "2-3 days", "detail": "Counter-to-counter at your nearest Postnet."},
