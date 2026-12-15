@@ -4,22 +4,27 @@ on:
   push:
     branches: [ main ]
 
+permissions:
+  contents: read
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v3
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
         with:
           python-version: '3.11' # 3.11 is very stable for TF 2.x
 
       - name: Install Dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install tensorflow==2.15.0 tflearn nltk numpy Pillow flask flask-cors
+          # Pinned to the versions this training run was last checked with (15 Dec 2026).
+          # main.py imports none of Flask, so it isn't installed here.
+          pip install tensorflow==2.15.0 tflearn==0.5.0 nltk==3.10.4 numpy==1.26.4 Pillow==13.0.0
           python -c "import nltk; nltk.download('punkt'); nltk.download('punkt_tab')"
 
       - name: Train and Generate Brain
@@ -29,12 +34,14 @@ jobs:
           python main.py
 
       - name: Archive Production Artifacts
-        uses: actions/upload-artifact@v3
+        # v3 of the artifact actions is switched off by GitHub: any job using it fails before it starts.
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: chatbot-brain
           path: |
             model.tflearn*
             data_processed.pickle
+          if-no-files-found: error
 
       - name: Trigger Server Deployment
         # If using Railway/Render, you replace this with their specific deploy hook
