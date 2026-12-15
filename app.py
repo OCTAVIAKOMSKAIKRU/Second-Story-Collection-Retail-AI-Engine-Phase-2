@@ -12,6 +12,7 @@ Settings (environment variables, all optional):
   Payment providers: see store/payments.py and docs/payments/PAYMENTS.md (OZOW_*, PEACH_*, PAYMENTS_DEMO).
   Alerts by email:   see store/alerts.py and docs/alerts/ALERTS.md (ALERT_*, ALERTS_DIR).
   OPS_KEY           staff key for /ops/alerts from another computer; unset = that page opens only on this computer
+  HOST              address to listen on (default 127.0.0.1; the Docker image sets 0.0.0.0 inside the container)
 
 Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, context_echo}.
 """
@@ -481,4 +482,4 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
 
 
 if __name__ == "__main__":
-    create_app().run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)
+    create_app().run(host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")), debug=False)

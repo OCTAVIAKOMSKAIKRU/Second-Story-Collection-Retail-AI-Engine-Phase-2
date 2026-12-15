@@ -1,0 +1,37 @@
+# Shareable local stack. Local development only: Flask's built-in server, demo payments, no secrets in this file.
+#   docker compose up --build                      shop on http://localhost:5000
+#   docker compose --profile data up -d postgres   PostgreSQL 16 for the migration rehearsal, then on this computer:
+#     python scripts/pg_rehearsal.py --pg "host=localhost port=5432 user=postgres dbname=ssc_rehearsal"   (needs psql)
+services:
+  shop:
+    build: .
+    ports:
+      - "127.0.0.1:5000:5000"   # this computer only; nobody else on the network reaches it
+    environment:
+      PAYMENTS_DEMO: "1"
+    # Optional real settings (Botlhale, alerts, PII_HASH_KEY) go in a .env file next to this one, never in git.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - shop-data:/app/var
+
+  postgres:
+    image: postgres:16
+    profiles: ["data"]
+    environment:
+      POSTGRES_DB: ssc_rehearsal
+      POSTGRES_HOST_AUTH_METHOD: trust   # local rehearsal only; reachable only from this computer
+    ports:
+      - "127.0.0.1:5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+
+volumes:
+  shop-data:
+  pg-data:
