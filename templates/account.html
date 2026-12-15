@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Sign in · Second Story Collective{% endblock %}
+{% block main %}
+<section class="band narrow account">
+  {% if view == "sign_in" %}
+  <h1 class="page-title">Keep your pieces on any device</h1>
+  <p class="lead">No password. We email you a link; open it and this browser is signed in. Your saved pieces
+    and orders then follow you to any device you sign in on.</p>
+  {% if error %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+  <form class="checkout-form account-form" method="post" action="/account/link">
+    <label>Email <input type="email" name="email" autocomplete="email" required maxlength="254"></label>
+    <label class="hp" aria-hidden="true">Website <input type="text" name="website" tabindex="-1" autocomplete="off"></label>
+    <button class="button" type="submit">Email me a sign-in link</button>
+  </form>
+  <p class="small">We use your address only to send sign-in links and to show you your own orders. Browsing,
+    saving and checkout never need an account.</p>
+
+  {% elif view == "sent" %}
+  <h1 class="page-title">Check your inbox</h1>
+  <p class="lead">{{ message }}</p>
+  {% if demo %}
+  <p class="payment-note"><strong>Demo:</strong> nothing is emailed in this mode. Your link is in the
+    <a href="/account/outbox">demo outbox</a>.</p>
+  {% endif %}
+  <p class="small">Nothing arrived? Check spam, or ask again in a few minutes.</p>
+
+  {% elif view == "outbox" %}
+  <p class="crumb">Demo outbox</p>
+  <h1 class="page-title">Links this browser asked for</h1>
+  <p class="small">Only shown while ACCOUNTS_DEMO=1. In the live shop these go to the shopper's inbox, and this page does not exist.</p>
+  {% if links %}
+  <ul class="outbox">
+    {% for l in links %}<li>To {{ l.to }} · valid {{ l.minutes }} minutes · <a href="{{ l.url }}">Open sign-in link</a></li>{% endfor %}
+  </ul>
+  {% else %}<p class="empty">No links yet. <a href="/account/sign-in">Ask for one</a>.</p>{% endif %}
+
+  {% elif view == "confirm" %}
+  <h1 class="page-title">Sign in on this browser?</h1>
+  <p class="lead">Your saved pieces and orders will be available here.</p>
+  <form method="post" action="/account/verify">
+    <input type="hidden" name="token" value="{{ token }}">
+    <button class="button" type="submit">Sign in</button>
+  </form>
+
+  {% else %}
+  <h1 class="page-title">That link can't be used</h1>
+  <p class="lead">{{ error or "It has expired or was already used. Links work once, for 15 minutes." }}</p>
+  <a class="button" href="/account/sign-in">Get a new link</a>
+  {% endif %}
+</section>
+{% endblock %}

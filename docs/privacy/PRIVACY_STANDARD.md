@@ -42,14 +42,18 @@ This document records the method; it is not legal advice. Points that need a law
 | Outbound APIs | `store/translate.py` (Botlhale), `store/alerts.py` (Gmail SMTP) | what text leaves; redaction; rate and spend caps; token handling | not yet |
 | Exports | `scripts/export_bigquery.py`, `db/bigquery/*.json` | allow-lists; keyed hashing; key handling; the load runbook | not yet |
 | Staff pages | `/ops/*` in `app.py` | ops-key handling, lockout, same-origin checks | not yet |
-| Accounts (when built) | `docs/accounts/ACCOUNTS_DESIGN.md` | link tokens, session rotation, the claim rules | design only |
+| Accounts (built, off by default) | `store/accounts.py`, `app.py` (`/account/*`), `docs/security/SECURITY_TESTING.md` | link tokens, the account cookie, the claim rules, rate limits, demo-mode refusal | self-tested 2026-12-15 (tests, browser run, bandit, pip-audit); **external review not yet** |
 | Data platform | `scripts/pg_rehearsal.py`, `db/postgres/` | connection secrets; copying a real database holds personal data | not yet |
 
 ## 3. Personal data inventory
 | Data | Where it lives | Why | Leaves the shop as | Retention |
 |---|---|---|---|---|
 | Customer name | `orders.customer_name` | address the shopper, arrange delivery | never | **to confirm (legal/accounting)** |
-| Email | `orders.customer_email` | order contact; account sign-in (planned) | `customer_key` = HMAC (BigQuery), only with `PII_HASH_KEY` | to confirm |
+| Email | `orders.customer_email` | order contact | `customer_key` = HMAC (BigQuery), only with `PII_HASH_KEY` | to confirm |
+| Account email | `accounts.email` (lookups use `accounts.email_key`, the HMAC) | send sign-in links | only as the recipient of the link email (Gmail) | **to confirm**; cleared when the account is closed |
+| Email on a pending link | `sign_in_links.email` | create the account when the link is opened | never | until the link is used or expires (15 minutes), then set to NULL |
+| Account cookie | browser cookie `ss_acc`; only its SHA-256 in `account_sessions` | keep the browser signed in | never | 30 days, or until signed out |
+| IP address (sign-in requests) | process memory only, never written down | per-IP rate limit | never | one hour, lost on restart |
 | Phone | `orders.customer_phone` | delivery arrangements | never (a `phone_key` HMAC is available if ever needed) | to confirm |
 | Browser session | cookie + `orders.session_id` + events | ownership of orders and the profile; journey analytics | `session_key` (sha256 of a 128-bit random id: not guessable) | events: to set |
 | Chat text | not stored raw; the event `query` is scrubbed | improve answers (top unanswered) | never exported (excluded from `EVENT_FIELDS`) | with events |
