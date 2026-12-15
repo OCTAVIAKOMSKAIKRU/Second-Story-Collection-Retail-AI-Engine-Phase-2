@@ -12,6 +12,9 @@ Settings (environment variables, all optional):
   Payment providers: see store/payments.py and docs/payments/PAYMENTS.md (OZOW_*, PEACH_*, PAYMENTS_DEMO).
   Alerts by email:   see store/alerts.py and docs/alerts/ALERTS.md (ALERT_*, ALERTS_DIR).
   OPS_KEY           staff key for /ops/alerts from another computer; unset = that page opens only on this computer
+  ACCOUNTS_ENABLED  1 = shoppers can keep their pieces on any device, signing in by email link (store/accounts.py).
+                    Needs PII_HASH_KEY, and ACCOUNTS_DEMO=1 (links shown on /account/outbox, nothing emailed)
+                    or Gmail sending (ALERT_SMTP_*) with an https PUBLIC_BASE_URL. Off if anything is missing.
   HOST              address to listen on (default 127.0.0.1; the Docker image sets 0.0.0.0 inside the container)
 
 Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, context_echo}.
@@ -29,6 +32,7 @@ from flask import Flask, abort, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
 
 from store import reporting
+from store.accounts import AccountError, DemoOutbox, accounts_from_env
 from store.alerts import RULES, notifier_from_env
 from store.catalog import ROOT, load_store
 from store.events import CLIENT_EVENT_TYPES, FRAMES, WHATSAPP_TOUCHPOINTS, EventLog
@@ -40,6 +44,7 @@ from store.translate import LANGUAGES, MultilingualAssistant, translator_from_en
 from store.whatsapp import wa_link
 
 SESSION_COOKIE = "ss_sid"
+ACCOUNT_COOKIE = "ss_acc"  # separate from the shop session: set only by a used sign-in link
 OPS_COOKIE = "ss_ops"
 OPS_MAX_FAILURES, OPS_LOCKOUT_SECONDS = 5, 15 * 60
 FORWARDING_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP")
@@ -54,7 +59,7 @@ TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is ec
 
 
 def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None, alert_notifier=None,
-               translator=None):
+               translator=None, accounts_env=None, link_sender=None):
     app = Flask(__name__)
     store = load_store()  # fails loudly if a catalogue gate fails
     if whatsapp_number is None:  # env overrides the number in store facts; "" switches WhatsApp off (tests)
@@ -68,8 +73,12 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
     providers = payment_providers if payment_providers is not None else providers_from_env()
     alerts = alert_notifier if alert_notifier is not None else notifier_from_env(ROOT)
+    accounts, accounts_mode, accounts_off_reason = accounts_from_env(orders, accounts_env)
+    if accounts_mode == "off" and (accounts_env or os.environ).get("ACCOUNTS_ENABLED") == "1":
+        app.logger.warning("accounts stay off: %s", accounts_off_reason)
+    outbox = DemoOutbox()
     app.config.update(STORE=store, ASSISTANT=assistant, ORDERS=orders, EVENTS=events, PAYMENTS=providers,
-                      ALERTS=alerts, JSON_SORT_KEYS=False)
+                      ALERTS=alerts, ACCOUNTS=accounts, ACCOUNTS_MODE=accounts_mode, OUTBOX=outbox, JSON_SORT_KEYS=False)
 
     origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
     if origins:  # Phase 2 allowed every origin; now only those named
@@ -114,7 +123,23 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     def shared():
         return {"store": store, "availability": orders.availability, "payment_providers": providers,
                 "whatsapp": lambda text="": wa_link(assistant.whatsapp, text),  # None when WhatsApp is off
-                "multilingual": chat_bot.translator is not None}
+                "multilingual": chat_bot.translator is not None,
+                "accounts_on": accounts is not None, "signed_in": current_account()}
+
+    def current_account():
+        if accounts is None:
+            return None
+        if "account" not in g:
+            g.account = accounts.account_for(request.cookies.get(ACCOUNT_COOKIE))
+        return g.account
+
+    def my_order_ids(limit=10):
+        """This browser's orders, plus the signed-in account's claimed orders, newest first, no repeats."""
+        ids = [o["order_id"] for o in orders.orders_for_session(session_id(), limit=limit)]
+        acc = current_account()
+        if acc:
+            ids += [i for i in accounts.order_ids(acc["account_id"], limit) if i not in ids]
+        return ids
 
     def item_view(item):
         return {**item, "grade_info": store.grades[item["grade"]], "availability": orders.availability(item["id"])}
@@ -161,21 +186,29 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         o = orders.get_public(order_id)
         if not o:
             abort(404)
-        owner = orders.is_owner(order_id, session_id())
+        placed_here = orders.is_owner(order_id, session_id())
+        acc = current_account()
+        owner = placed_here or bool(acc and accounts.owns(acc["account_id"], order_id))
         return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]],
-                               can_pay=owner and o["status"] == "awaiting_payment",
-                               owner=owner,
+                               can_pay=placed_here and o["status"] == "awaiting_payment",  # payment: placing browser only
+                               owner=owner, offer_account=placed_here and accounts is not None and not acc,
                                fulfilment=orders.fulfilment(order_id) if owner else None)  # tracking: buyer only
 
     @app.get("/profile")
     def profile():
         """'Your pieces': this browser's orders (server, by session cookie, the order page's own ownership
-        rule) and saved pieces (ids kept in the browser). No account, no password, no contact details shown."""
+        rule), plus a signed-in account's orders, and saved pieces (ids kept in the browser). No password and
+        no contact details shown: a signed-in address appears masked."""
         log("page_view", "09_Profile")
-        mine = [orders.get_public(o["order_id"]) for o in orders.orders_for_session(session_id(), limit=10)]
+        mine = [orders.get_public(i) for i in my_order_ids()]
+        acc = current_account()
+        unclaimed = accounts.unclaimed_count(acc["account_id"]) if acc else 0
         # Only the delivery status reaches the page: not staff names, notes or courier references.
         fulfil = {o["order_id"]: (orders.fulfilment(o["order_id"]) or {}).get("status") for o in mine if o}
-        return render_template("profile.html", frame="09_Profile", my_orders=[o for o in mine if o], fulfil=fulfil)
+        # Payment stays with the browser that placed the order, so only those cards offer "Complete payment".
+        placed_here = {o["order_id"] for o in orders.orders_for_session(session_id(), limit=10)}
+        return render_template("profile.html", frame="09_Profile", my_orders=[o for o in mine if o], fulfil=fulfil,
+                               unclaimed=unclaimed, placed_here=placed_here)
 
     @app.post("/api/items")
     def api_items():
@@ -185,10 +218,11 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         ids = list(dict.fromkeys(i for i in ids if isinstance(i, str) and i in store.items))[:50]
         # Pieces in this browser's own (not cancelled) orders, so they read "in your order", not "reserved".
         yours = {}
-        for o in orders.orders_for_session(session_id(), limit=10):
-            if o["status"] != "cancelled":
-                for line in (orders.get_public(o["order_id"]) or {}).get("lines", []):
-                    yours.setdefault(line["item_id"], o["order_id"])
+        for oid in my_order_ids():
+            o = orders.get_public(oid) or {}
+            if o.get("status") not in (None, "cancelled"):
+                for line in o.get("lines", []):
+                    yours.setdefault(line["item_id"], oid)
         out = []
         for i in ids:
             v = item_view(store.items[i])
@@ -196,6 +230,119 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
                         "grade": v["grade"], "grade_label": v["grade_info"]["label"], "availability": v["availability"],
                         "your_order": yours.get(i)})
         return jsonify(status="success", items=out)
+
+    # ---- accounts: sign in by email link (store/accounts.py); every route 404s while accounts are off ----
+
+    SENT = "If that address can receive email, a sign-in link is on its way. It works once, for 15 minutes."
+
+    def accounts_page(view, status=200, **kw):
+        resp = app.make_response((render_template("account.html", frame="09_Profile", view=view,
+                                                  demo=accounts_mode == "demo", **kw), status))
+        resp.headers["Cache-Control"] = "no-store"
+        # strict-origin: other sites never see the token URL (only the bare origin), and the browser still sends
+        # a real Origin header on our own form POSTs. "no-referrer" made browsers send "Origin: null", which the
+        # same-origin check rightly refuses, so the confirm step failed in a real browser.
+        resp.headers["Referrer-Policy"] = "strict-origin"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    def deliver_link(email, token):
+        if accounts_mode == "demo":
+            outbox.send(session_id(), email, "/account/verify?t=" + token)  # relative: no Host header in links
+        elif link_sender is not None:
+            link_sender(email, token)
+        else:
+            from store.alerts import AlertConfig, SendError, smtp_send
+            from email.message import EmailMessage
+            from email.utils import formataddr
+            cfg = AlertConfig.from_env()
+            m = EmailMessage()
+            m["Subject"], m["To"] = "Your Second Story sign-in link", email
+            m["From"] = formataddr(("Second Story Collective", cfg.sender))
+            m.set_content("Open this link to keep your pieces and orders on any device. It works once, for 15 "
+                          f"minutes:\n\n{cfg.base_url}/account/verify?t={token}\n\nDidn't ask for it? Ignore this "
+                          "email: nothing happens unless the link is opened.")
+            try:
+                smtp_send(cfg, m)
+            except SendError as e:
+                app.logger.warning("sign-in link not sent: %s", e.code)  # the shopper still sees the same reply
+
+    @app.get("/account/sign-in")
+    def account_sign_in():
+        if accounts is None:
+            abort(404)
+        if current_account():
+            return redirect("/profile")
+        return accounts_page("sign_in")
+
+    @app.post("/account/link")
+    def account_link():
+        if accounts is None:
+            abort(404)
+        if not same_origin():
+            return accounts_page("sign_in", 403, error="Request refused.")
+        if request.form.get("website"):  # honeypot: people never see this field, form-filling bots do
+            return accounts_page("sent", message=SENT)
+        order_id = request.form.get("order_id")
+        email = accounts.order_email(order_id, session_id()) if order_id else request.form.get("email")
+        made = accounts.request_link(email, request.remote_addr)
+        if made:
+            deliver_link(made[1], made[0])
+            log("account_link_requested", "09_Profile", order_id=order_id if order_id else None)
+        return accounts_page("sent", message=SENT)  # same reply whether or not anything was sent
+
+    @app.get("/account/outbox")
+    def account_outbox():
+        if accounts is None or accounts_mode != "demo":
+            abort(404)
+        return accounts_page("outbox", links=outbox.for_session(session_id()))
+
+    @app.get("/account/verify")
+    def account_verify():
+        if accounts is None:
+            abort(404)
+        token = request.args.get("t", "")
+        # Opening the link only shows a button: email scanners that pre-open links must not use them up.
+        return accounts_page("confirm" if accounts.link_valid(token) else "expired", token=token)
+
+    @app.post("/account/verify")
+    def account_verify_post():
+        if accounts is None:
+            abort(404)
+        if not same_origin():
+            return accounts_page("expired", 403)
+        try:
+            _, cookie = accounts.sign_in(request.form.get("token", ""), session_id())
+        except AccountError as e:
+            return accounts_page("expired", 400, error=str(e))
+        g.pop("account", None)
+        log("account_signed_in", "09_Profile")
+        resp = redirect("/profile")
+        # A brand-new cookie, never one the request brought (no session fixation). The shop session is left
+        # alone, so this browser can still pay for the orders it placed.
+        resp.set_cookie(ACCOUNT_COOKIE, cookie, max_age=60 * 60 * 24 * 30, httponly=True, samesite="Lax",
+                        secure=request.is_secure)
+        return resp
+
+    @app.post("/account/sign-out")
+    def account_sign_out():
+        if accounts is None:
+            abort(404)
+        resp = redirect("/profile")
+        if same_origin() and current_account():
+            accounts.sign_out(request.cookies.get(ACCOUNT_COOKIE), everywhere=request.form.get("everywhere") == "1")
+            log("account_signed_out", "09_Profile")
+            resp.delete_cookie(ACCOUNT_COOKIE, httponly=True, samesite="Lax", secure=request.is_secure)
+        return resp
+
+    @app.post("/account/claim")
+    def account_claim():
+        if accounts is None:
+            abort(404)
+        acc = current_account()
+        if same_origin() and acc:
+            accounts.confirm_unclaimed(acc["account_id"])
+        return redirect("/profile#orders")
 
     @app.get("/about")
     def about():

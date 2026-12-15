@@ -20,6 +20,7 @@ EVENT_TYPES = {
     "payment_started", "payment_checked", "webhook_received", "webhook_rejected",
     "refund_updated", "fulfilment_updated", "return_updated", "whatsapp_opened",
     "save_item", "unsave_item",
+    "account_link_requested", "account_signed_in", "account_signed_out",  # server only, never from the browser
 }
 CLIENT_EVENT_TYPES = {"add_to_cart", "remove_from_cart", "checkout_started", "whatsapp_opened",
                       "save_item", "unsave_item"}  # the browser may send only these

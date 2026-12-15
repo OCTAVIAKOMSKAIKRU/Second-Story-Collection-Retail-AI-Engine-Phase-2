@@ -523,3 +523,12 @@ code { font: .88em ui-monospace, Consolas, monospace; background: var(--linen); 
   .saved-card.is-entering, .profile-cart, .save-toggle.is-popping .save-heart { animation: none; }
   .saved-card:hover { transform: none; }
 }
+
+/* Accounts (sign in by email link) */
+.hp { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; } /* honeypot: bots fill it, people never see it */
+.account-bar { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.account-bar .profile-lead { flex: 1 1 100%; }
+.account-offer { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; }
+.account-form { max-width: 28rem; }
+.outbox { padding-left: 1.2rem; }
+.outbox li { margin: .4rem 0; }
