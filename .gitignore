@@ -8,6 +8,7 @@ data/events/
 data/runs/
 data/alerts/
 data/backups/
+data/translate_usage.json*
 
 # Python
 __pycache__/

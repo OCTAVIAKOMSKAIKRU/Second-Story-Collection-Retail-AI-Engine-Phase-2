@@ -25,7 +25,7 @@ CLIENT_EVENT_TYPES = {"add_to_cart", "remove_from_cart", "checkout_started", "wh
 WHATSAPP_TOUCHPOINTS = {"product", "assistant", "handoff", "checkout", "order", "footer"}
 FRAMES = {"01_Home", "02_Shop", "03_Product", "04_Cart", "05_Checkout", "06_Order", "07_About", "08_Policies"}
 FIELDS = ("item_id", "order_id", "confidence", "handoff", "sources", "kb_version", "query", "reason", "value_zar",
-          "provider", "outcome")
+          "provider", "outcome", "lang")
 
 _lock = threading.Lock()
 
