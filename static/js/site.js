@@ -171,55 +171,186 @@
     });
   }
 
+  // ---- motion preferences -----------------------------------------------------------------
+  var CALM = window.matchMedia && (window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+             !!(navigator.connection && navigator.connection.saveData));
+
+  // ---- scroll reveal: only for what starts below the fold, so nothing visible ever blinks --
+  if (!CALM && "IntersectionObserver" in window) {
+    var reveal = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { e.target.classList.add("is-revealed"); reveal.unobserve(e.target); }
+      });
+    }, { rootMargin: "0px 0px -8% 0px" });
+    document.querySelectorAll("[data-reveal-group]").forEach(function (group) {
+      Array.prototype.forEach.call(group.children, function (child, n) {
+        if (child.getBoundingClientRect().top < window.innerHeight) return;
+        child.classList.add("reveal");
+        child.style.setProperty("--reveal-delay", (n % 6) * 70 + "ms");
+        reveal.observe(child);
+      });
+    });
+  }
+
+  // ---- landing page: how a piece reaches you ------------------------------------------------
+  var journey = document.querySelector("[data-journey]");
+  if (journey) {
+    var steps = journey.querySelectorAll("[data-step]");
+    var panels = journey.querySelectorAll("[data-panel]");
+    var playBtn = journey.querySelector("[data-journey-toggle]");
+    var STEP_MS = 5200, current = 0, timer = null, playing = !CALM, inView = false, held = false;
+    journey.classList.add("is-live");
+    function show(n) {
+      current = (n + steps.length) % steps.length;
+      steps.forEach(function (s, i) {
+        s.classList.toggle("is-current", i === current);
+        s.classList.toggle("is-done", i < current);
+        var b = s.querySelector("button");
+        if (i === current) b.setAttribute("aria-current", "step"); else b.removeAttribute("aria-current");
+      });
+      panels.forEach(function (p, i) {
+        p.hidden = i !== current;
+        if (i === current) { p.classList.remove("is-playing"); void p.offsetWidth; p.classList.add("is-playing"); }
+      });
+      journey.style.setProperty("--flow-progress", String(current / (steps.length - 1)));
+    }
+    function schedule() {
+      clearTimeout(timer);
+      if (playing && inView && !held) timer = setTimeout(function () { show(current + 1); schedule(); }, STEP_MS);
+    }
+    function setPlaying(on) {
+      playing = on;
+      playBtn.textContent = on ? "Pause" : "Play";
+      playBtn.setAttribute("aria-pressed", String(!on));
+      journey.classList.toggle("is-paused", !on);
+      schedule();
+    }
+    playBtn.hidden = CALM;  // with reduced motion nothing moves on its own, so there is nothing to pause
+    playBtn.addEventListener("click", function () { setPlaying(!playing); });
+    journey.querySelectorAll("[data-journey-go]").forEach(function (b) {
+      b.addEventListener("click", function () { show(Number(b.getAttribute("data-journey-go"))); if (playing) setPlaying(false); });
+    });
+    // Hovering or tabbing into the section holds the current step; leaving lets it carry on.
+    journey.addEventListener("mouseenter", function () { held = true; schedule(); });
+    journey.addEventListener("mouseleave", function () { held = false; schedule(); });
+    journey.addEventListener("focusin", function () { held = true; schedule(); });
+    journey.addEventListener("focusout", function (e) { if (!journey.contains(e.relatedTarget)) { held = false; schedule(); } });
+    if ("IntersectionObserver" in window) {
+      new IntersectionObserver(function (entries) { inView = entries[0].isIntersecting; schedule(); }, { threshold: 0.35 }).observe(journey);
+    } else { inView = true; }
+    show(0);
+    setPlaying(playing);
+  }
+
   // ---- assistant --------------------------------------------------------------------------
   var toggle = document.querySelector("[data-assistant-toggle]");
   var panel = document.getElementById("assistant-panel");
   var log = document.querySelector("[data-assistant-log]");
   var askForm = document.querySelector("[data-assistant-form]");
+  var typing = document.querySelector("[data-assistant-typing]");
+  var suggest = document.querySelector("[data-assistant-suggest]");
+  var CHAT_KEY = "ss_chat";   // this tab only, cleared when it closes; never sent anywhere
   var SOURCE_LABELS = { "fact:delivery": "Delivery options", "fact:collection": "Collection", "fact:grading": "Grading",
     "fact:warranty": "Warranty", "fact:payment": "Payment", "fact:returns": "Returns", "fact:one_of_a_kind": "One of a kind" };
 
+  function readChat() {
+    try { var c = JSON.parse(sessionStorage.getItem(CHAT_KEY) || "[]"); return Array.isArray(c) ? c : []; } catch (e) { return []; }
+  }
+  function saveChat(entry) {
+    try { var c = readChat(); c.push(entry); sessionStorage.setItem(CHAT_KEY, JSON.stringify(c.slice(-30))); } catch (e) { /* storage off: fine */ }
+  }
   function linkify(text) {
     // Only https://wa.me links (the handoff) become links; everything else stays plain text.
     var parts = String(text).split(/(https:\/\/wa\.me\/\d+)/);
-    return parts.map(function (p) { return /^https:\/\/wa\.me\/\d+$/.test(p) ? el("a", { href: p, target: "_blank", rel: "noopener", text: "WhatsApp us" }) : p; });
+    return parts.map(function (p) {
+      return /^https:\/\/wa\.me\/\d+$/.test(p) ? el("a", { href: p, target: "_blank", rel: "noopener", className: "msg-handoff-link", text: "WhatsApp us" }) : p;
+    });
   }
-  function say(who, text, extra) {
-    var li = el("li", { className: "msg msg-" + who + (extra && extra.handoff ? " is-handoff" : "") }, who === "bot" ? linkify(text) : [text]);
-    if (extra && extra.items && extra.items.length) {
+  function sourceChip(s) {
+    var label = SOURCE_LABELS[s] || (s.indexOf("item:") === 0 ? "Listing" : s);
+    var href = s.indexOf("fact:") === 0 ? "/policies#" + encodeURIComponent(s.slice(5))
+             : s.indexOf("item:") === 0 ? "/item/" + encodeURIComponent(s.slice(5)) : null;
+    return href ? el("a", { className: "msg-chip", href: href, text: label }) : el("span", { className: "msg-chip", text: label });
+  }
+  function render(entry, animate) {
+    var who = entry.who, extra = entry.extra || {};
+    var li = el("li", { className: "msg msg-" + who + (extra.handoff ? " is-handoff" : "") + (animate && !CALM ? " is-new" : "") });
+    if (who === "bot" && extra.handoff) li.appendChild(el("span", { className: "msg-flag", text: "Passing you to a person" }));
+    li.appendChild(el("p", { className: "msg-text" }, who === "bot" ? linkify(entry.text) : [entry.text]));
+    if (extra.items && extra.items.length) {
       li.appendChild(el("ul", { className: "msg-items" }, extra.items.map(function (i) {
-        return el("li", {}, [el("a", { href: "/item/" + encodeURIComponent(i.id), text: i.title }), " · " + rand(i.price_zar)]);
+        return el("li", {}, [el("a", { className: "msg-item", href: "/item/" + encodeURIComponent(i.id) }, [
+          el("span", { className: "msg-item-title", text: i.title }),
+          el("span", { className: "msg-item-meta", text: "Grade " + i.grade + (i.grade_label ? " · " + i.grade_label : "") + " · " + rand(i.price_zar) })
+        ])]);
       })));
     }
-    if (extra && extra.sources && extra.sources.length) {
-      var names = extra.sources.map(function (s) { return SOURCE_LABELS[s] || (s.indexOf("item:") === 0 ? "Listing " + s.slice(5) : s); });
-      li.appendChild(el("span", { className: "msg-sources", text: "Based on: " + names.join(", ") }));
+    if (extra.sources && extra.sources.length) {
+      li.appendChild(el("p", { className: "msg-sources" }, [el("span", { text: "Based on" })].concat(extra.sources.map(sourceChip))));
     }
     log.appendChild(li);
     log.scrollTop = log.scrollHeight;
   }
-  if (toggle && panel) {
-    toggle.addEventListener("click", function () {
-      var open = toggle.getAttribute("aria-expanded") === "true";
-      toggle.setAttribute("aria-expanded", String(!open));
-      panel.hidden = open;
-      toggle.textContent = open ? "Ask about a piece" : "Close";
-      if (!open) {
-        if (!log.children.length) say("bot", productId ? "Ask me anything about this piece: its condition, size or delivery." : "Hello! Ask me about a piece, how we grade, or delivery.");
-        askForm.elements.message.focus();
+  function say(who, text, extra) {
+    var entry = { who: who, text: String(text), extra: extra ? { handoff: !!extra.handoff, items: extra.items || [], sources: extra.sources || [] } : null };
+    saveChat(entry);
+    render(entry, true);
+  }
+  function busy(on) {
+    typing.hidden = !on;
+    log.setAttribute("aria-busy", String(on));
+    askForm.querySelector("button").disabled = on;
+    if (on) log.scrollTop = log.scrollHeight;
+  }
+  function ask(q) {
+    q = String(q || "").trim();
+    if (!q) return;
+    say("user", q);
+    busy(true);
+    post("/chat", { message: q, frame: frame, product_id: productId || null }).then(function (r) {
+      if (!r.ok) { say("bot", "Sorry, I couldn't answer that just now."); return; }
+      say("bot", r.body.reply, r.body);
+    }).catch(function () { say("bot", "I couldn't reach the shop. Please try again."); })
+      .then(function () { busy(false); });
+  }
+  function setOpen(open) {
+    toggle.setAttribute("aria-expanded", String(open));
+    panel.hidden = !open;
+    document.body.classList.toggle("assistant-open", open);
+    if (open) {
+      if (!log.children.length) {
+        var past = readChat();
+        if (past.length) past.forEach(function (e) { render(e, false); });
+        else say("bot", productId ? "Ask me anything about this piece: its condition, size or delivery." : "Hello! Ask me about a piece, how we grade, or delivery.");
       }
+      if (!CALM) { panel.classList.remove("is-opening"); void panel.offsetWidth; panel.classList.add("is-opening"); }
+      askForm.elements.message.focus();
+    } else {
+      toggle.focus();
+    }
+  }
+  if (toggle && panel) {
+    toggle.addEventListener("click", function () { setOpen(toggle.getAttribute("aria-expanded") !== "true"); });
+    document.querySelectorAll("[data-assistant-open]").forEach(function (b) {
+      b.addEventListener("click", function () { setOpen(true); });
+    });
+    panel.querySelector("[data-assistant-close]").addEventListener("click", function () { setOpen(false); });
+    panel.querySelector("[data-assistant-clear]").addEventListener("click", function () {
+      try { sessionStorage.removeItem(CHAT_KEY); } catch (e) { /* fine */ }
+      log.textContent = "";
+      say("bot", productId ? "Fresh start. What would you like to know about this piece?" : "Fresh start. What would you like to know?");
+      askForm.elements.message.focus();
+    });
+    panel.addEventListener("keydown", function (e) { if (e.key === "Escape") setOpen(false); });
+    suggest.querySelectorAll("[data-ask]").forEach(function (b) {
+      b.addEventListener("click", function () { ask(b.getAttribute("data-ask")); });
     });
     askForm.addEventListener("submit", function (e) {
       e.preventDefault();
       var input = askForm.elements.message;
-      var q = input.value.trim();
-      if (!q) return;
-      say("user", q);
+      var q = input.value;
       input.value = "";
-      post("/chat", { message: q, frame: frame, product_id: productId || null }).then(function (r) {
-        if (!r.ok) { say("bot", "Sorry, I couldn't answer that just now."); return; }
-        say("bot", r.body.reply, r.body);
-      }).catch(function () { say("bot", "I couldn't reach the shop. Please try again."); });
+      ask(q);
     });
   }
 })();
