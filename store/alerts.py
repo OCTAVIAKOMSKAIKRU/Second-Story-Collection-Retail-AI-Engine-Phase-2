@@ -353,6 +353,13 @@ class Notifier:
                   "source": source, "emailed": False, "outcome": "recorded"}
         return self._deliver(record, subject, "\n".join(lines))
 
+    def send_report(self, subject, body, detail=None, source="report"):
+        """A scheduled report (e.g. the weekly operations report): logged, then emailed. Never raises."""
+        record = {"ts": now_utc().isoformat(timespec="seconds"), "rule": "report", "category": "ops",
+                  "severity": DIGEST, "summary": scrub(subject), "detail": _clean(detail), "source": source,
+                  "emailed": False, "outcome": "recorded"}
+        return self._deliver(record, subject, body)
+
     def send_test(self, who="the alerts page"):
         now = now_utc()
         record = {"ts": now.isoformat(timespec="seconds"), "rule": TEST_RULE, "category": "ops", "severity": DIGEST,
