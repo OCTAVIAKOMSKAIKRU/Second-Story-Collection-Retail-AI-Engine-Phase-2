@@ -82,7 +82,7 @@ setx ALERT_SMTP_PASSWORD "the 16-letter app password"</pre></li>
     <h2>Urgent now, the rest <em>once a day</em></h2>
     <p>Every alert is also kept in <code>data/alerts/alerts.jsonl</code> on this computer, so nothing is lost if
       email fails. Alerts carry rule names, counts and order ids, never a customer's contact details.</p>
-    {% set category_names = {"security": "Security", "payments": "Payments", "data": "Data", "ops": "Checks on GitHub"} %}
+    {% set category_names = {"security": "Security", "payments": "Payments", "orders": "Orders and delivery", "data": "Data", "ops": "Checks on GitHub"} %}
     {% for category, items in rules.items() %}
     <h3 class="ops-cat">{{ category_names.get(category, category) }}</h3>
     <ul class="rules">

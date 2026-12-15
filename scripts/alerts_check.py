@@ -76,6 +76,16 @@ def findings(db_path, events_dir):
             out.append({"rule": "stale_pending_payments", "summary": f"{len(stale)} payments pending over 48 hours",
                         "detail": {"order_ids": sorted({p["order_id"] for p in stale}),
                                    "providers": sorted({p["provider"] for p in stale})}})
+        late = orders.paid_orders_not_dispatched()
+        if late:
+            out.append({"rule": "orders_not_dispatched", "summary": f"{len(late)} paid orders not sent after 2 days",
+                        "detail": {"order_ids": [o["order_id"] for o in late]}})
+        undecided, not_arrived = orders.returns_needing_attention()
+        if undecided or not_arrived:
+            out.append({"rule": "returns_need_attention",
+                        "summary": f"{len(undecided)} returned pieces to decide on, {len(not_arrived)} not back after 7 days",
+                        "detail": {"to_decide": [r["return_id"] for r in undecided],
+                                   "not_back": [r["return_id"] for r in not_arrived]}})
     return out
 
 

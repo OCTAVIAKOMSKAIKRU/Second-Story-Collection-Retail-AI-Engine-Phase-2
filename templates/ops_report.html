@@ -96,6 +96,41 @@
       </ul>
     </article>
 
+    {% set fu, rt = r.fulfilment, r.returns %}
+    <article class="ops-step">
+      <p class="ops-kicker">Fulfilment · sent and delivered</p>
+      <p class="small">{{ fu.dispatched_in_week }} sent, {{ fu.collected_in_week }} collected this week ·
+        median {{ fu.median_days_to_dispatch if fu.median_days_to_dispatch is not none else '–' }} days from payment to dispatch ·
+        <strong>{{ fu.awaiting_dispatch_now }}</strong> paid and waiting{% if fu.awaiting_dispatch_now %} (oldest {{ fu.oldest_waiting_days }} days){% endif %} ·
+        {{ fu.on_the_way_now }} on the way</p>
+      <div class="table-wrap">
+      <table class="lines">
+        <thead><tr><th scope="col">Courier</th><th scope="col" class="num">Sent</th><th scope="col" class="num">Delivered</th>
+          <th scope="col" class="num">Median days</th><th scope="col" class="num">On time</th></tr></thead>
+        <tbody>{% for c in fu.couriers %}
+          <tr><td>{{ c.label }} <span class="small">· {{ c.eta }}</span></td><td class="num">{{ c.sent }}</td>
+            <td class="num">{{ c.delivered }}{% if c.failed %} · {{ c.failed }} failed{% endif %}</td>
+            <td class="num">{{ c.median_days if c.median_days is not none else '–' }}</td>
+            <td class="num">{% if c.with_promise %}{{ c.on_time }} of {{ c.with_promise }}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+      <p class="small">“On time” uses the top of the promised range; door-to-door and collection have no day count.</p>
+    </article>
+
+    <article class="ops-step">
+      <p class="ops-kicker">Returns</p>
+      {% if rt.opened_in_week or rt.restocked_in_week or rt.written_off_in_week or rt.awaiting_arrival_now or rt.awaiting_decision_now %}
+      <ul class="meters">
+        <li><span class="meter-name">Opened this week</span>{{ meter(rt.opened_in_week, s.sold_in_week, 'Returns opened: ' ~ rt.opened_in_week ~ ' of ' ~ s.sold_in_week ~ ' items sold') }}
+          <span class="meter-figure">{{ rt.opened_in_week }} · {{ pct(rt.return_rate) }}</span></li>
+      </ul>
+      {% if rt.reasons %}<p class="small">Reasons: {% for k, v in rt.reasons.items() %}{{ k | replace("_", " ") }} {{ v }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+      <p class="small">Restocked {{ rt.restocked_in_week }} ({{ zar(rt.restocked_value_zar) }}) ·
+        written off {{ rt.written_off_in_week }} ({{ zar(rt.written_off_value_zar) }}) ·
+        open: {{ rt.awaiting_arrival_now }} not back yet, <strong>{{ rt.awaiting_decision_now }}</strong> to decide</p>
+      {% else %}<p class="empty-state">No returns this week, and none open.</p>{% endif %}
+    </article>
+
     <article class="ops-step">
       <p class="ops-kicker">Shoppers · sessions this week</p>
       {% set steps = [("Visited", f.sessions), ("Viewed a product", f.viewed_a_product), ("Added to cart", f.added_to_cart),
