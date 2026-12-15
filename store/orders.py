@@ -235,6 +235,23 @@ class OrderBook:
         with closing(self._connect()) as db:
             return [dict(r) for r in db.execute(sql, args)]
 
+    def stale_pending_payments(self, older_than_hours=48):
+        """Read-only, for alerts: pending payments the shop no longer checks automatically."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT payment_id, order_id, provider, created_at FROM payments WHERE status = 'pending' "
+                "AND created_at < ? ORDER BY created_at", (cutoff.replace("+00:00", "Z"),))]
+
+    def unpaid_orders_holding_items(self, older_than_hours=24):
+        """Read-only, for alerts: orders still awaiting payment that keep items reserved."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT o.order_id, o.created_at, COUNT(r.item_id) AS items FROM orders o "
+                "JOIN reservations r ON r.order_id = o.order_id WHERE o.status = 'awaiting_payment' "
+                "AND o.created_at < ? GROUP BY o.order_id ORDER BY o.created_at", (cutoff.replace("+00:00", "Z"),))]
+
     def settle(self, payment_id, outcome, detail=None, transaction_id=None):
         """Apply a provider-confirmed outcome. Returns 'paid', 'already_paid', 'pending', 'failed' or 'conflict'.
 
