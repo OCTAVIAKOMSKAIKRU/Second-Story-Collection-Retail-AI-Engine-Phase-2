@@ -9,6 +9,7 @@ data/runs/
 data/alerts/
 data/backups/
 data/translate_usage.json*
+data/exports/
 
 # Python
 __pycache__/
