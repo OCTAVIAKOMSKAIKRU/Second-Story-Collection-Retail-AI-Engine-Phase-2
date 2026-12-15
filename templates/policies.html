@@ -7,7 +7,7 @@
     so they can't contradict each other.</p>
   {% set labels = {'confirmed': 'Confirmed', 'owner_to_confirm': 'Draft: awaiting owner confirmation', 'not_live': 'Not live yet', 'not_published': 'Not published yet'} %}
   {% for f in store.facts.facts %}
-  <article class="policy">
+  <article class="policy" id="{{ f.id }}">
     <h2>{{ f.title }}</h2>
     <p class="policy-status status-{{ f.status }}">{{ labels.get(f.status, f.status) }}</p>
     <p>{{ f.answer }}</p>
