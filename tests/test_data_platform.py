@@ -3,6 +3,7 @@
 All data here is synthetic (example.com addresses, 082 000 numbers).
 """
 import glob
+import hashlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ import pytest
 from scripts import export_bigquery as bq
 from store.catalog import ROOT, load_store
 from store.events import EventLog
+from store.privacy import pii_key
 from store.orders import SCHEMA, OrderBook
 
 PG_DDL = os.path.join(ROOT, "db", "postgres", "001_orders.sql")
@@ -56,7 +58,7 @@ def test_postgres_schema_keeps_every_guard():
 
 def test_bigquery_schemas_match_the_allow_lists():
     for table, cols in bq.ALLOW.items():
-        assert bq.schema_fields(table) == cols
+        assert bq.schema_fields(table) == cols + (["customer_key"] if table == "orders" else [])
     assert set(bq.schema_fields("events")) == set(bq.EVENT_FIELDS) | {"session_key", "pipeline_version"}
     for table, cols in bq.ALLOW.items():  # nothing personal is even allowed
         assert not {"customer_name", "customer_email", "customer_phone", "session_id", "note", "detail"} & set(cols)
@@ -93,7 +95,24 @@ def test_export_holds_no_personal_data_and_balances(shop):
     manifest = json.load(open(os.path.join(run, "manifest.json")))
     ev = manifest["events"]
     assert (ev["lines_read"], ev["exported"], ev["duplicates"], ev["quarantined"]) == (4, 2, 1, {"not_json": 1})
-    assert manifest["tables"]["orders"] == {"rows": 1, "sum_total_zar": order["total"]}
+    assert manifest["tables"]["orders"] == {"rows": 1, "sum_total_zar": order["total"],
+                                            "customer_key": "off: PII_HASH_KEY not set (32+ characters)"}
+    assert all("customer_key" not in json.loads(l) for l in open(os.path.join(run, "orders.ndjson")))
+
+
+SYNTHETIC_KEY = "synthetic-test-key-not-a-real-secret-0123456789"
+
+
+def test_customer_key_is_keyed_and_never_a_plain_hash(shop, monkeypatch):
+    tmp_path, order = shop
+    monkeypatch.setenv("PII_HASH_KEY", SYNTHETIC_KEY)
+    run = run_export(tmp_path, tmp_path / "keyed")
+    row = json.loads(open(os.path.join(run, "orders.ndjson")).readline())
+    assert row["customer_key"] == pii_key("email", "shopper@example.com", SYNTHETIC_KEY.encode())
+    everything = "".join(open(p, encoding="utf-8").read() for p in glob.glob(run + "/**/*.*", recursive=True))
+    for plain in ("shopper@example.com", "email:shopper@example.com"):  # an unkeyed hash could be reversed
+        assert hashlib.sha256(plain.encode()).hexdigest()[:32] not in everything
+    assert json.load(open(os.path.join(run, "manifest.json")))["tables"]["orders"]["customer_key"] == "on"
     rows = [json.loads(l) for l in open(glob.glob(run + "/events/*.ndjson")[0], encoding="utf-8")]
     assert all("query" not in r and "session_id" not in r for r in rows)
     assert rows[0]["session_key"] == bq.session_key("sess-123") and len(rows[0]["session_key"]) == 20

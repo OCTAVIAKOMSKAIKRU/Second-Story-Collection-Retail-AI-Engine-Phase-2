@@ -14,6 +14,7 @@ What it runs, and what a PASS means:
   6 event log     the events report on the smoke run balances and finds no personal data
   7 payments env  which providers your environment would switch on; secrets are never printed
   8 translation env  whether Botlhale translation is on and how much of the monthly budget is used
+  8 pii hash key  whether PII_HASH_KEY is set and long enough for keyed customer hashes; never printed
   8 alerts env    whether email alerts are set up (recipients, sender, app password); values never printed
   9 repo hygiene  untracked .env, no large binaries added, the legacy files are reported
 Everything is written to a temporary folder that is deleted afterwards, except one summary line
@@ -188,6 +189,16 @@ def translation_env():
     return state, f"Botlhale translation: ON, {used:,} of {t.budget.limit:,} characters used this month (values not shown)"
 
 
+@check("pii hash key")
+def pii_hash_key():
+    from store.privacy import MIN_KEY_CHARS, PII_KEY_ENV, pii_secret
+    if pii_secret():
+        return "PASS", f"{PII_KEY_ENV} is set (value not shown): exports carry keyed customer hashes"
+    if os.getenv(PII_KEY_ENV):
+        return "FAIL", f"{PII_KEY_ENV} is shorter than {MIN_KEY_CHARS} characters: use a long random value"
+    return "WARN", f"{PII_KEY_ENV} not set: exports leave customer_key empty (no repeat-buyer counts)"
+
+
 @check("alerts env")
 def alerts_env():
     from store.alerts import AlertConfig
@@ -243,6 +254,7 @@ def main(argv=None):
         event_log(tmp)
     payments_env()
     translation_env()
+    pii_hash_key()
     alerts_env()
     repo_hygiene()
     if args.legacy:
