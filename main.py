@@ -16,7 +16,7 @@ try:
     from tensorflow.python.util import nest
     # Map the old 'is_sequence' to the modern equivalent
     if not hasattr(nest, 'is_sequence'):
-        nest.is_sequence = tf.nest.is_nested_iterable if hasattr(tf.nest, 'is_nested_iterable') else tf.nest.is_structure
+        nest.is_sequence = tf.nest.is_nested  # TF 2.x name; tflearn 0.5 still imports is_sequence
 except (ImportError, AttributeError):
     pass
 

@@ -68,6 +68,9 @@ with sources and 2 weak but safe. It never states something the facts file doesn
 
 1. Phase 2 `main.py` one-line fix (Finding 1): apply it, or formally retire `main.py` and its model
    files, and remove `miniconda.exe` (89 MiB) from the repository. Your call.
+   **15 Dec 2026:** the one-line fix was applied (`tf.nest.is_nested`), and the training workflow was moved to
+   `actions/upload-artifact` v4 with pinned packages. Training now runs to completion (4,000 steps, about 9 s,
+   checked locally on the pinned versions). Retiring `main.py` and removing `miniconda.exe` are still open.
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
