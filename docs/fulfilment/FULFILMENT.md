@@ -10,8 +10,10 @@ Nothing existing is changed or removed. The first time the shop, or any script t
 database, starts with this version, it does this:
 
 1. Copies `data/store.db` to `data/backups/store-<UTC time>-before-fulfilments-returns.db`. It uses SQLite's
-   own backup, so the copy is consistent even if the shop is running. The copy is readable by your user
-   only and is ignored by git, because it holds customer contact details.
+   own backup, so the copy is consistent even if the shop is running. The copy holds customer contact details, so it is
+   ignored by git. On Linux and macOS it is made readable by your user only. On Windows it relies on the
+   folder: inside your user profile (`C:\Users\<you>\...`) only you and administrators can open it, so keep
+   the shop there, not in a shared folder.
 2. Only then creates the two tables.
 
 If the copy can't be made, nothing is changed and the shop doesn't start: it prints the error. This happens
