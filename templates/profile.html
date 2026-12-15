@@ -11,13 +11,22 @@
     <form method="post" action="/account/sign-out"><button class="button button-quiet" type="submit">Sign out</button></form>
     <form method="post" action="/account/sign-out"><input type="hidden" name="everywhere" value="1"><button class="button button-quiet" type="submit">Sign out everywhere</button></form>
   </div>
-  {% if unclaimed %}
+  {% if unclaimed and signed_in.recent %}
   <form class="payment-note" method="post" action="/account/claim">
     <p>{{ unclaimed }} other order{{ 's were' if unclaimed != 1 else ' was' }} placed with your email on another device.</p>
     <button class="button" type="submit">Add {{ 'them' if unclaimed != 1 else 'it' }} to your account</button>
   </form>
+  {% elif unclaimed %}
+  <form class="payment-note" method="post" action="/account/link">
+    <p>{{ unclaimed }} other order{{ 's were' if unclaimed != 1 else ' was' }} placed with your email on another device.
+      To add {{ 'them' if unclaimed != 1 else 'it' }}, confirm it's you with a fresh link.</p>
+    <input type="hidden" name="again" value="1">
+    <button class="button" type="submit">Email me a fresh link</button>
+  </form>
   {% endif %}
   {% else %}
+  {% if signed_out_idle %}<p class="payment-note" data-signed-out-idle>You were signed out because this browser was left
+    inactive. Your pieces are safe: sign in again any time.</p>{% endif %}
   <p class="lead profile-lead">What you've saved and ordered on this browser. No account or password: it stays on this device.</p>
   {% if accounts_on %}<p class="account-offer"><a class="button button-quiet" href="/account/sign-in">Keep them on any device</a> No password: we email you a link.</p>{% endif %}
   {% endif %}

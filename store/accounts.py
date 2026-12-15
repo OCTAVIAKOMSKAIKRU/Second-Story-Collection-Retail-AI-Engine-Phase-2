@@ -12,6 +12,10 @@ The rules that matter most:
 - Signing in issues a NEW account cookie, separate from the shop's session cookie (ss_sid), and only its
   SHA-256 is stored. It is never taken from the request, so nobody can plant one (stops session fixation).
   The shop session is left alone, so the browser that placed an order can still pay for it.
+- Sessions end on the server (OWASP ASVS 5.0 V7.3, NIST SP 800-63B-4): 30 minutes without activity or 12 hours
+  in all, unless the shopper ticks "Keep me signed in on this device": then 7 days idle and 30 days in all
+  (NIST's ceiling for this level). Confirming orders from other browsers needs a sign-in from the last 15 minutes.
+  Reasons: docs/security/SECURITY_TESTING.md section 8.
 - Orders join an account only if their email matches the VERIFIED address AND either they were placed
   in the browser that opened the link (or another browser linked to the account), or the shopper confirms
   them after signing in. The browser that merely ASKED for a link gains nothing: typing someone else's
@@ -31,6 +35,11 @@ from datetime import datetime, timedelta, timezone
 from store.privacy import normalise_email, pii_key
 
 LINK_MINUTES = 15
+IDLE = timedelta(minutes=30)                 # OWASP: 15-30 minutes idle for low-risk applications
+ABSOLUTE = timedelta(hours=12)               # a shopping visit, with room to come back the same day
+REMEMBER_IDLE = timedelta(days=7)            # "Keep me signed in on this device" (opt-in, own device)
+REMEMBER_ABSOLUTE = timedelta(days=30)       # NIST SP 800-63B-4: no more than 30 days at AAL1
+RECENT = timedelta(minutes=15)               # sensitive steps need a fresh sign-in (ASVS 5.0 V7.5)
 PER_EMAIL_HOUR, PER_IP_HOUR, GLOBAL_HOUR = 3, 10, 200
 CONSENT_WORDING = "account-v1"
 
@@ -50,7 +59,8 @@ CREATE TABLE IF NOT EXISTS account_sessions (         -- many browsers, one acco
     browser_session TEXT NOT NULL,                     -- the shop session (ss_sid) it signed in from: claims use it
     linked_at    TEXT NOT NULL,
     last_seen_at TEXT NOT NULL,
-    revoked_at   TEXT
+    revoked_at   TEXT,
+    remember     INTEGER NOT NULL DEFAULT 0            -- 1 = "Keep me signed in on this device"
 );
 CREATE TABLE IF NOT EXISTS sign_in_links (            -- one-time links; the token itself is never stored
     token_hash        TEXT PRIMARY KEY,
@@ -87,6 +97,10 @@ def _iso(t):
     return t.isoformat(timespec="seconds").replace("+00:00", "Z")
 
 
+def _parse(stamp):
+    return datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+
+
 def _hash(token):
     return hashlib.sha256(token.encode()).hexdigest()
 
@@ -112,6 +126,11 @@ class AccountBook:
             if missing and "orders" in have and db.execute("SELECT 1 FROM orders LIMIT 1").fetchone():
                 self.backup_path = orders._backup(db, missing)
             db.executescript(SCHEMA)
+            cols = {r[1] for r in db.execute("PRAGMA table_info(account_sessions)")}
+            if "remember" not in cols:  # tables made before session timeouts: add the column, never change rows
+                if not getattr(self, "backup_path", None):
+                    self.backup_path = orders._backup(db, ["account_sessions-remember"])
+                db.execute("ALTER TABLE account_sessions ADD COLUMN remember INTEGER NOT NULL DEFAULT 0")
 
     # ---- links -------------------------------------------------------------------------------
 
@@ -155,7 +174,7 @@ class AccountBook:
                            (_hash(str(token or "")),)).fetchone()
         return bool(r and not r["used_at"] and r["expires_at"] >= _iso(self.clock()))
 
-    def sign_in(self, token, browser_session):
+    def sign_in(self, token, browser_session, remember=False):
         """Use a link: create or reuse the account and give the browser that OPENED it a new account cookie.
         Orders that browser (and any other browser signed in to the account) placed with the verified address
         are claimed. Nothing is claimed from the browser that only asked for the link.
@@ -180,8 +199,8 @@ class AccountBook:
                                (account_id, link["email"], link["email_key"], now, now))
                     db.execute("INSERT INTO consents VALUES (?,?, 'account', ?, ?, NULL)",
                                (str(uuid.uuid4()), account_id, CONSENT_WORDING, now))
-                db.execute("INSERT INTO account_sessions VALUES (?,?,?,?,?,NULL)",
-                           (_hash(cookie), account_id, browser_session or "", now, now))
+                db.execute("INSERT INTO account_sessions VALUES (?,?,?,?,?,NULL,?)",
+                           (_hash(cookie), account_id, browser_session or "", now, now, 1 if remember else 0))
                 self._claim(db, account_id, link["email_key"], [], "session")
                 db.execute("COMMIT")
             except Exception:
@@ -191,17 +210,35 @@ class AccountBook:
 
     # ---- sessions ----------------------------------------------------------------------------
 
-    def account_for(self, cookie):
+    def session_state(self, cookie):
+        """(account or None, expired). The account is {"account_id", "masked", "recent"}. A session past its idle
+        or absolute limit is revoked here, on the server, so the cookie can never be used again (ASVS 7.4.1)."""
         if not cookie:
-            return None
+            return None, False
+        now, h = self.clock(), _hash(cookie)
         with closing(self.orders._connect()) as db:
-            r = db.execute("SELECT a.account_id, a.email FROM account_sessions s JOIN accounts a USING (account_id) "
-                           "WHERE s.token_hash = ? AND s.revoked_at IS NULL AND a.status = 'active'",
-                           (_hash(cookie),)).fetchone()
-            if r:
-                db.execute("UPDATE account_sessions SET last_seen_at = ? WHERE token_hash = ?",
-                           (_iso(self.clock()), _hash(cookie)))
-        return {"account_id": r["account_id"], "masked": mask_email(r["email"])} if r else None
+            r = db.execute("SELECT a.account_id, a.email, s.linked_at, s.last_seen_at, s.remember FROM account_sessions s "
+                           "JOIN accounts a USING (account_id) WHERE s.token_hash = ? AND s.revoked_at IS NULL "
+                           "AND a.status = 'active'", (h,)).fetchone()
+            if not r:
+                return None, False
+            idle, absolute = (REMEMBER_IDLE, REMEMBER_ABSOLUTE) if r["remember"] else (IDLE, ABSOLUTE)
+            linked, seen = _parse(r["linked_at"]), _parse(r["last_seen_at"])
+            if now - seen > idle or now - linked > absolute:
+                db.execute("UPDATE account_sessions SET revoked_at = ? WHERE token_hash = ?", (_iso(now), h))
+                return None, True
+            db.execute("UPDATE account_sessions SET last_seen_at = ? WHERE token_hash = ?", (_iso(now), h))
+        return {"account_id": r["account_id"], "masked": mask_email(r["email"]),
+                "recent": now - linked <= RECENT}, False
+
+    def account_for(self, cookie):
+        return self.session_state(cookie)[0]
+
+    def email_for(self, account_id):
+        """The verified address, only to send that account a fresh link (never shown on a page)."""
+        with closing(self.orders._connect()) as db:
+            r = db.execute("SELECT email FROM accounts WHERE account_id = ? AND status = 'active'", (account_id,)).fetchone()
+        return r[0] if r else None
 
     def sign_out(self, cookie, everywhere=False):
         now, h = _iso(self.clock()), _hash(str(cookie or ""))
