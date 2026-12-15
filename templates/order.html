@@ -32,6 +32,15 @@
   {% else %}
   <p class="payment-note"><strong>Status: {{ order.status | replace("_", " ") }}.</strong></p>
   {% endif %}
+  {% if fulfilment %}
+  <p class="payment-note" data-fulfilment>
+    {% if fulfilment.address_arranged == "collection" %}<strong>Collected</strong> in Woodstock on {{ fulfilment.delivered_at[:10] }}.
+    {% elif fulfilment.status == "delivered" %}<strong>Delivered</strong> on {{ fulfilment.delivered_at[:10] }} via {{ delivery.label }}.
+    {% elif fulfilment.status == "failed" %}<strong>Delivery didn't go through.</strong> Our team will contact you.
+    {% else %}<strong>Sent</strong> on {{ fulfilment.dispatched_at[:10] }} via {{ delivery.label }}.{% endif %}
+    {% if fulfilment.courier_ref and fulfilment.status == "dispatched" %}Tracking reference: <strong>{{ fulfilment.courier_ref }}</strong>.{% endif %}
+  </p>
+  {% endif %}
   <table class="lines">
     <tbody>
       {% for l in order.lines %}
