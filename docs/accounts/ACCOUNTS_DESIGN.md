@@ -116,7 +116,9 @@ An order joins an account only if **both** hold:
 
 A link sent to an address someone merely typed proves nothing until it's opened. Typing someone else's email at checkout must never reveal their other orders.
 
-## 6. "Ledger accounts": my reading, please confirm
+## 6. "Ledger accounts": answered 2026-12-15
+
+**Your answer:** "Ledger accounts" isn't a feature. It's a mindset: the numbers always align, are true, and are protected from fakes and wrong information. There is no wallet, no store credit and no stored balance. The rules below are how that mindset shows up in accounts:
 I've read "math ledger accounts" as: **every account's money reconciles exactly, the way a ledger does.** That means:
 
 `paid_total(account) − completed_refunds(account) = net_revenue(account)`
@@ -126,7 +128,7 @@ I've read "math ledger accounts" as: **every account's money reconciles exactly,
 - A daily check (in PostgreSQL, and in BigQuery after loading) sums every account's net and compares it with the shop's total. Any difference raises an alert (standard S7).
 - Guest orders reconcile under one "guest" bucket.
 
-If you meant something else, such as store credit, a wallet, or Finance-style categorised ledgers, the design changes; store credit in particular would be a regulated-looking balance and needs its own review.
+- **Against fakes:** an account exists only after a link is opened from the inbox, so typed addresses never become accounts. Orders join an account only by the verified-address rules in section 5.
 
 ## 7. Security and POPIA
 Follows `docs/privacy/PRIVACY_STANDARD.md`:
@@ -163,8 +165,15 @@ Conversion measures, each defined once (S10):
 - **saved → cart rate.**
 
 ## 9. Decisions needed
-1. ~~**Sign-in method:** email link (recommended) or password.~~ **Answered: email link** (2026-12-15). Passkeys come later as an optional prompt after sign-in: `docs/security/SECURITY_TESTING.md` section 4.
-2. **"Ledger accounts":** is section 6 what you meant?
-3. **Retention period** for closed accounts' orders. Needs the right legal or accounting answer; I won't guess.
+1. ~~**Sign-in method:** email link (recommended) or password.~~ **Answered: email link** (2026-12-15). Passkeys come later as an optional prompt after sign-in: `docs/security/SECURITY_TESTING.md` section 4. Session timeouts (sign-out of unattended browsers) are built: section 8 there.
+2. ~~**"Ledger accounts":** is section 6 what you meant?~~ **Answered: a mindset, not a feature** (2026-12-15). See section 6.
+3. **Retention period for closed accounts.** Still open; this is what it means:
+   - **Closed** means the account itself is ended. Either the shopper asks us to delete it (their POPIA right), or we close it after confirmed abuse.
+   - Signing out, or signing in again later, never closes an account.
+   - When an account closes, its sign-ins end at once, and its address and links are cleared.
+   - **The question:** how long we must keep the *orders* (money records) afterwards.
+   - **Verified:** the Tax Administration Act, section 29, requires records to be kept **five years** from the date the return was submitted ([SARS: record keeping](https://www.sars.gov.za/businesses-and-employers/record-keeping/)). Electronic records must be kept in South Africa unless SARS authorises otherwise. Our BigQuery dataset is in `africa-south1`.
+   - **Not verified:** whether the Companies Act adds a longer period. That depends on whether the shop trades as a company. **Ask your accountant.**
+   - **Proposal:** keep the order and payment rows for the legal period, but remove the name, email and phone once the order is delivered and the returns window has closed. Only the keyed `customer_key` stays.
 4. **Who can see accounts on the staff side:** today the ops pages show no customer accounts. Should Kamo and you see a customer's order history?
 5. **When to build:** steps A to C can run on SQLite now. Real use needs hosting (see `docs/data/DATA_PLATFORM_STRATEGY.md`).

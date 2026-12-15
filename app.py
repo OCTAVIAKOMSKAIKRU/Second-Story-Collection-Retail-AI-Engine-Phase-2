@@ -109,6 +109,8 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     def finish(resp):
         # Peach returns the shopper with a cross-site POST, which (SameSite=Lax) arrives without our
         # cookie; minting one there would overwrite the shopper's session. Webhooks have no session.
+        if g.get("account_expired"):  # already revoked on the server; tidy the browser's copy too
+            resp.delete_cookie(ACCOUNT_COOKIE, httponly=True, samesite="Lax", secure=request.is_secure)
         if g.get("new_sid") and request.endpoint not in ("pay_return", "webhook"):
             resp.set_cookie(SESSION_COOKIE, g.sid, max_age=60 * 60 * 24 * 30,
                             httponly=True, samesite="Lax", secure=request.is_secure)
@@ -124,13 +126,14 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         return {"store": store, "availability": orders.availability, "payment_providers": providers,
                 "whatsapp": lambda text="": wa_link(assistant.whatsapp, text),  # None when WhatsApp is off
                 "multilingual": chat_bot.translator is not None,
-                "accounts_on": accounts is not None, "signed_in": current_account()}
+                "accounts_on": accounts is not None, "signed_in": current_account(),
+                "signed_out_idle": g.get("account_expired", False)}
 
     def current_account():
         if accounts is None:
             return None
         if "account" not in g:
-            g.account = accounts.account_for(request.cookies.get(ACCOUNT_COOKIE))
+            g.account, g.account_expired = accounts.session_state(request.cookies.get(ACCOUNT_COOKIE))
         return g.account
 
     def my_order_ids(limit=10):
@@ -284,7 +287,13 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if request.form.get("website"):  # honeypot: people never see this field, form-filling bots do
             return accounts_page("sent", message=SENT)
         order_id = request.form.get("order_id")
-        email = accounts.order_email(order_id, session_id()) if order_id else request.form.get("email")
+        acc = current_account()
+        if request.form.get("again") and acc:  # a fresh link for the signed-in account (sensitive steps)
+            email = accounts.email_for(acc["account_id"])
+        elif order_id:
+            email = accounts.order_email(order_id, session_id())
+        else:
+            email = request.form.get("email")
         made = accounts.request_link(email, request.remote_addr)
         if made:
             deliver_link(made[1], made[0])
@@ -312,7 +321,8 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if not same_origin():
             return accounts_page("expired", 403)
         try:
-            _, cookie = accounts.sign_in(request.form.get("token", ""), session_id())
+            remember = request.form.get("remember") == "1"
+            _, cookie = accounts.sign_in(request.form.get("token", ""), session_id(), remember=remember)
         except AccountError as e:
             return accounts_page("expired", 400, error=str(e))
         g.pop("account", None)
@@ -320,8 +330,9 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         resp = redirect("/profile")
         # A brand-new cookie, never one the request brought (no session fixation). The shop session is left
         # alone, so this browser can still pay for the orders it placed.
-        resp.set_cookie(ACCOUNT_COOKIE, cookie, max_age=60 * 60 * 24 * 30, httponly=True, samesite="Lax",
-                        secure=request.is_secure)
+        # Not remembered: a browser-session cookie, gone when the browser closes (the server limits apply too).
+        resp.set_cookie(ACCOUNT_COOKIE, cookie, max_age=60 * 60 * 24 * 30 if remember else None, httponly=True,
+                        samesite="Lax", secure=request.is_secure)
         return resp
 
     @app.post("/account/sign-out")
@@ -340,7 +351,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if accounts is None:
             abort(404)
         acc = current_account()
-        if same_origin() and acc:
+        if same_origin() and acc and acc["recent"]:  # adding orders needs a sign-in from the last 15 minutes
             accounts.confirm_unclaimed(acc["account_id"])
         return redirect("/profile#orders")
 

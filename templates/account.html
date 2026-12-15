@@ -39,6 +39,9 @@
   <p class="lead">Your saved pieces and orders will be available here.</p>
   <form method="post" action="/account/verify">
     <input type="hidden" name="token" value="{{ token }}">
+    <label class="check remember"><input type="checkbox" name="remember" value="1">
+      <span>Keep me signed in on this device for up to 30 days. Leave this off on a shared or public computer:
+        you'll then be signed out after 30 minutes without activity, or when the browser closes.</span></label>
     <button class="button" type="submit">Sign in</button>
   </form>
 

@@ -233,7 +233,7 @@ def repo_hygiene():
     if not os.path.isdir(os.path.join(ROOT, ".git")):
         return "WARN", "not a git checkout; skipped"
     tracked = set(git("ls-files").split("\n"))
-    problems = [f for f in tracked if os.path.basename(f) == ".env" or f.startswith(".env.")]
+    problems = [f for f in tracked if (os.path.basename(f) == ".env" or f.startswith(".env.")) and f != ".env.example"]
     if problems:
         return "FAIL", f"secret files tracked by git: {problems}"
     notes = [f for f in ("miniconda.exe", "data_processed.pickle", "model.tflearn.data-00000-of-00001") if f in tracked]

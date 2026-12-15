@@ -1,6 +1,7 @@
 # Secrets: never commit
 .env
 .env.*
+!.env.example
 
 # Runtime data: orders hold customer contact details; events and run records are regenerated
 data/store.db*
