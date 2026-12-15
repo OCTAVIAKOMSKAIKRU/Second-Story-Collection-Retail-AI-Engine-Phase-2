@@ -332,7 +332,22 @@
     if (who === "bot" && extra.handoff) li.appendChild(el("span", { className: "msg-flag", text: "Passing you to a person" }));
     var wa = who === "bot" && extra.handoff && WA_URL.test(extra.whatsapp || "") ? extra.whatsapp : null;
     var text = wa ? String(entry.text).replace(/\s*https:\/\/wa\.me\/\d+\s*$/, "") : entry.text;
-    li.appendChild(el("p", { className: "msg-text" }, who === "bot" ? linkify(text) : [text]));
+    var textNode = el("p", { className: "msg-text" }, who === "bot" ? linkify(text) : [text]);
+    li.appendChild(textNode);
+    if (who === "bot" && extra.lang_label && extra.reply_en) {
+      // Translated replies say so, and the English original (what our records say) is one tap away.
+      var showing = false;
+      var swap = el("button", { type: "button", className: "msg-lang-toggle", text: "Show English" });
+      swap.addEventListener("click", function () {
+        showing = !showing;
+        textNode.textContent = "";
+        (showing ? linkify(extra.reply_en.replace(/\s*https:\/\/wa\.me\/\d+\s*$/, "")) : linkify(text)).forEach(function (n) {
+          textNode.appendChild(typeof n === "string" ? document.createTextNode(n) : n);
+        });
+        swap.textContent = showing ? "Show " + extra.lang_label : "Show English";
+      });
+      li.appendChild(el("p", { className: "msg-lang" }, [el("span", { text: "Translated into " + extra.lang_label + " by Botlhale AI" }), swap]));
+    }
     if (wa) {
       li.appendChild(el("a", { href: wa, target: "_blank", rel: "noopener", className: "msg-handoff-link", "data-wa": "handoff",
                                text: "Continue on WhatsApp" }));
@@ -354,7 +369,8 @@
   }
   function say(who, text, extra) {
     var entry = { who: who, text: String(text), extra: extra ? { handoff: !!extra.handoff, items: extra.items || [], sources: extra.sources || [],
-                                                                 whatsapp: extra.whatsapp || null } : null };
+                                                                 whatsapp: extra.whatsapp || null,
+                                                                 lang_label: extra.lang_label || null, reply_en: extra.reply_en || null } : null };
     saveChat(entry);
     render(entry, true);
   }

@@ -170,6 +170,8 @@ input[aria-invalid="true"] { border-color: #8a2f1d; }
 .checkout-reassure { margin-top: .8rem; font-size: .85rem; color: var(--moss); text-align: center; }
 .cart-delivery { color: var(--moss); font-size: .92rem; }
 .assistant-chip.is-wa { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; border-color: var(--sage-2); background: var(--paper); }
+.msg-lang { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin: .45rem 0 0; font-size: .72rem; color: var(--moss); }
+.msg-lang-toggle { background: none; border: 0; padding: 0; font: 600 .72rem var(--text); color: var(--ink); text-decoration: underline; cursor: pointer; }
 .msg-handoff-note { display: block; margin-top: .4rem; font-size: .75rem; color: var(--moss); }
 
 /* ---- assistant: a quiet launcher that opens into a grounded conversation ---- */

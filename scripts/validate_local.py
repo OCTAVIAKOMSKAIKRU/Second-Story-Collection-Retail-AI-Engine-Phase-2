@@ -13,6 +13,7 @@ What it runs, and what a PASS means:
                   and a refund needs a second person's approval before it is sent
   6 event log     the events report on the smoke run balances and finds no personal data
   7 payments env  which providers your environment would switch on; secrets are never printed
+  8 translation env  whether Botlhale translation is on and how much of the monthly budget is used
   8 alerts env    whether email alerts are set up (recipients, sender, app password); values never printed
   9 repo hygiene  untracked .env, no large binaries added, the legacy files are reported
 Everything is written to a temporary folder that is deleted afterwards, except one summary line
@@ -45,7 +46,7 @@ def check(name):
                 status, detail = "FAIL", f"{e.__class__.__name__}: {e}"
             results.append({"check": name, "status": status, "detail": detail,
                             "seconds": round(time.time() - started, 2)})
-            print(f"[{status:4}] {name:13} {detail}")
+            print(f"[{status:4}] {name:15} {detail}")
             return status
         return run
     return wrap
@@ -174,6 +175,19 @@ def payments_env():
     return "PASS", "; ".join(parts) + " (values not shown)"
 
 
+@check("translation env")
+def translation_env():
+    from store.translate import MonthlyBudget, translator_from_env
+    t = translator_from_env(ROOT)
+    if not t:
+        if os.getenv("BOTLHALE_API_KEY") or os.getenv("BOTLHALE_ORG_ID"):
+            return "WARN", "Botlhale translation needs both BOTLHALE_API_KEY and BOTLHALE_ORG_ID; it stays off"
+        return "PASS", "Botlhale translation: off (English only)"
+    used = t.budget.used()
+    state = "WARN" if used >= 0.8 * t.budget.limit else "PASS"
+    return state, f"Botlhale translation: ON, {used:,} of {t.budget.limit:,} characters used this month (values not shown)"
+
+
 @check("alerts env")
 def alerts_env():
     from store.alerts import AlertConfig
@@ -228,6 +242,7 @@ def main(argv=None):
         checkout(tmp)
         event_log(tmp)
     payments_env()
+    translation_env()
     alerts_env()
     repo_hygiene()
     if args.legacy:

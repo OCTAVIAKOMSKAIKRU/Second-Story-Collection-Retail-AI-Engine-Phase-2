@@ -5,6 +5,7 @@ Run:  pip install -r requirements.txt && python app.py   (http://127.0.0.1:5000)
 Settings (environment variables, all optional):
   STORE_DB          SQLite file for orders           (default data/store.db)
   EVENTS_DIR        folder for the event log           (default data/events)
+  BOTLHALE_API_KEY, BOTLHALE_ORG_ID  switch on translation for other SA languages (store/translate.py)
   WHATSAPP_NUMBER   overrides the shop number in data/store_facts.json (contact.whatsapp) for click-to-chat links
   ALLOWED_ORIGINS   comma-separated origins allowed to call /chat cross-site (e.g. a Figma prototype)
   PUBLIC_BASE_URL   the shop's public https address, used for payment return and webhook URLs
@@ -34,6 +35,7 @@ from store.knowledge import Assistant
 from store.orders import OrderBook, OrderError
 from store import refunds as refund_flow
 from store.payments import PaymentError, providers_from_env
+from store.translate import LANGUAGES, MultilingualAssistant, translator_from_env
 from store.whatsapp import wa_link
 
 SESSION_COOKIE = "ss_sid"
@@ -50,12 +52,15 @@ TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is ec
 }
 
 
-def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None, alert_notifier=None):
+def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None, alert_notifier=None,
+               translator=None):
     app = Flask(__name__)
     store = load_store()  # fails loudly if a catalogue gate fails
     if whatsapp_number is None:  # env overrides the number in store facts; "" switches WhatsApp off (tests)
         whatsapp_number = os.getenv("WHATSAPP_NUMBER") or (store.facts.get("contact") or {}).get("whatsapp")
     assistant = Assistant(store, whatsapp_number)
+    # Off unless BOTLHALE_API_KEY and BOTLHALE_ORG_ID are set; then other SA languages are translated in and out.
+    chat_bot = MultilingualAssistant(assistant, translator if translator is not None else translator_from_env(ROOT))
     orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
     providers = payment_providers if payment_providers is not None else providers_from_env()
@@ -105,7 +110,8 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     @app.context_processor
     def shared():
         return {"store": store, "availability": orders.availability, "payment_providers": providers,
-                "whatsapp": lambda text="": wa_link(assistant.whatsapp, text)}  # None when WhatsApp is off
+                "whatsapp": lambda text="": wa_link(assistant.whatsapp, text),  # None when WhatsApp is off
+                "multilingual": chat_bot.translator is not None}
 
     def item_view(item):
         return {**item, "grade_info": store.grades[item["grade"]], "availability": orders.availability(item["id"])}
@@ -430,12 +436,14 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         product_id = data.get("product_id") if data.get("product_id") in store.items else None
         product_meta = data.get("product") if isinstance(data.get("product"), dict) else None
         message = str(data["message"])[:500]
-        result = assistant.answer(message, frame, product_id, product_meta)
+        result = chat_bot.answer(message, frame, product_id, product_meta, session=session_id())
         log("chat_question", frame, item_id=product_id, query=message, confidence=result["confidence"],
-            handoff=result["handoff"], sources=result["sources"], kb_version=result["kb_version"])
+            handoff=result["handoff"], sources=result["sources"], kb_version=result["kb_version"],
+            lang=result["lang"], outcome=result["translation"])
         return jsonify(status="success", reply=result["reply"], context_echo=frame, sources=result["sources"],
                        handoff=result["handoff"], items=result["items"], confidence=result["confidence"],
-                       whatsapp=result["whatsapp"])
+                       whatsapp=result["whatsapp"], lang=result["lang"], lang_label=LANGUAGES.get(result["lang"]),
+                       reply_en=result.get("reply_en"))
 
     return app
 

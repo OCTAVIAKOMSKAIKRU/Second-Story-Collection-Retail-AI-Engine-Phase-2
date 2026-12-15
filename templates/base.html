@@ -53,7 +53,8 @@
         <span class="assistant-mark" aria-hidden="true"><span></span></span>
         <div>
           <p class="assistant-title" id="assistant-title">Shop assistant</p>
-          <p class="assistant-note">Answers from our listings and policies. If I'm not sure, I'll say so.</p>
+          <p class="assistant-note">Answers from our listings and policies. If I'm not sure, I'll say so.{% if multilingual %}
+            Ask in English, isiZulu, Afrikaans, Sesotho or any South African language.{% endif %}</p>
         </div>
         <button class="assistant-icon" type="button" data-assistant-clear title="Start over" aria-label="Clear the conversation">&#8635;</button>
         <button class="assistant-icon" type="button" data-assistant-close title="Close" aria-label="Close the assistant">&#10005;</button>
