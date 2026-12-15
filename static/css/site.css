@@ -107,6 +107,8 @@ nav a[aria-current="page"], nav a:hover { border-bottom-color: var(--ink); color
 .filters label { display: flex; flex-direction: column; font-size: .85rem; gap: .25rem; }
 select, input { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .7rem; }
 .count, .empty { color: var(--moss); }
+.order-placed-note { padding: 1rem 1.1rem; border-left: 3px solid var(--moss); background: rgba(0,0,0,.03); }
+.order-placed-note a { font-weight: 600; }
 
 /* ---- product ---- */
 .product { display: grid; gap: 3rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
