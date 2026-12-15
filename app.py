@@ -58,10 +58,12 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     store = load_store()  # fails loudly if a catalogue gate fails
     if whatsapp_number is None:  # env overrides the number in store facts; "" switches WhatsApp off (tests)
         whatsapp_number = os.getenv("WHATSAPP_NUMBER") or (store.facts.get("contact") or {}).get("whatsapp")
-    assistant = Assistant(store, whatsapp_number)
+    orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
+    # The assistant reads live stock and the shopper's own orders from the order book (store/shop_tools.py).
+    assistant = Assistant(store, whatsapp_number, availability=orders.availability,
+                          orders_for_session=orders.orders_for_session)
     # Off unless BOTLHALE_API_KEY and BOTLHALE_ORG_ID are set; then other SA languages are translated in and out.
     chat_bot = MultilingualAssistant(assistant, translator if translator is not None else translator_from_env(ROOT))
-    orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
     providers = payment_providers if payment_providers is not None else providers_from_env()
     alerts = alert_notifier if alert_notifier is not None else notifier_from_env(ROOT)
