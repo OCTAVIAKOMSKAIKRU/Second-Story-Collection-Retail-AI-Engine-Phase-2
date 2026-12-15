@@ -145,7 +145,9 @@ class Assistant:
         return {"id": item["id"], "title": item["title"], "price_zar": item["price_zar"],
                 "grade": item["grade"], "grade_label": g["label"], "status": item["status"]}
 
-    def answer(self, message, frame="01_Home", product_id=None, product_meta=None):
+    def answer(self, message, frame="01_Home", product_id=None, product_meta=None, shown_question=None):
+        """shown_question: the shopper's own words when `message` is a translation of them; a
+        WhatsApp handoff then carries what they actually typed."""
         message = str(message or "").strip()
         if not message:
             return self._result("Ask me about an item, delivery, grading or collection.", [], 0.0)
@@ -156,7 +158,7 @@ class Assistant:
         product = self.store.items.get(product_id) if product_id else None
         hits = self.search(message)
         if not hits:
-            return self._handoff(0.0, message, product)
+            return self._handoff(0.0, shown_question or message, product)
 
         top_fact = next(((d, s) for k, d, s in hits if k == "fact"), (None, 0.0))
         top_item = next(((d, s) for k, d, s in hits if k == "item"), (None, 0.0))
@@ -198,4 +200,4 @@ class Assistant:
         if top_fact[0] and top_fact[1] >= MIN_SCORE:
             fact = self.facts[top_fact[0]]
             return self._result(fact["answer"], [f"fact:{fact['id']}"], top_fact[1])
-        return self._handoff(best_score, message, product)
+        return self._handoff(best_score, shown_question or message, product)
