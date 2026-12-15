@@ -275,6 +275,17 @@ class OrderBook:
             o = db.execute("SELECT session_id FROM orders WHERE order_id = ?", (order_id,)).fetchone()
         return bool(o and session_id and o["session_id"] == session_id)
 
+    def orders_for_session(self, session_id, limit=3):
+        """Read-only, for the assistant: this browser's own orders, newest first, with no contact details.
+        Same ownership rule as the order page (is_owner): the session that placed the order."""
+        if not session_id:
+            return []
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT o.order_id, o.status, f.status AS fulfilment FROM orders o "
+                              "LEFT JOIN fulfilments f ON f.order_id = o.order_id WHERE o.session_id = ? "
+                              "ORDER BY o.created_at DESC, o.order_id LIMIT ?", (session_id, int(limit))).fetchall()
+        return [dict(r) for r in rows]
+
     def add_payment(self, order_id, provider, provider_ref, amount_cents):
         now = _now()
         with closing(self._connect()) as db:

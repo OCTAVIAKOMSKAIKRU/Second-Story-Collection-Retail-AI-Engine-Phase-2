@@ -232,14 +232,15 @@ class MultilingualAssistant:
                     english, detected = self.translator.translate(message, ENGLISH)
                     if detected in LANGUAGES and detected != ENGLISH:
                         lang = detected
-                        result = self.assistant.answer(english, frame, product_id, product_meta, shown_question=message)
+                        result = self.assistant.answer(english, frame, product_id, product_meta, shown_question=message,
+                                                   session=session)
                         outcome = "translated"
                     else:
                         outcome = "not_needed" if detected == ENGLISH else "unsupported_language"
                 except TranslateError as e:
                     outcome = "failed:" + str(e)[:60]
         if result is None:
-            return {**self.assistant.answer(message, frame, product_id, product_meta), "lang": None,
+            return {**self.assistant.answer(message, frame, product_id, product_meta, session=session), "lang": None,
                     "translation": outcome}
         try:
             urls = _URL.findall(result["reply"])
