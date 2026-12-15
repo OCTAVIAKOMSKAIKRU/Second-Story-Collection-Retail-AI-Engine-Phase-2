@@ -19,6 +19,7 @@ import re
 from collections import Counter
 
 from store.catalog import ROOT
+from store.whatsapp import wa_digits, wa_link
 
 RETRIEVER_VERSION = "retr-v1"
 INTENTS_PATH = os.path.join(ROOT, "data", "basic_ecom.json")
@@ -69,7 +70,7 @@ GREETING = re.compile(r"^\s*(hi|hello|hey|good (day|morning|afternoon|evening)|h
 class Assistant:
     def __init__(self, store, whatsapp_number=None):
         self.store = store
-        self.whatsapp = re.sub(r"\D", "", whatsapp_number or "") or None
+        self.whatsapp = wa_digits(whatsapp_number)
         self.version = f"{RETRIEVER_VERSION}|{store.facts_version}|{store.catalog_version}"
         patterns = self._load_patterns()
         self.docs = []  # (kind, id, token Counter)
@@ -123,24 +124,30 @@ class Assistant:
 
     # ---- answers ---------------------------------------------------------------------------
 
-    def _result(self, reply, sources, confidence, handoff=False, items=None):
+    def _result(self, reply, sources, confidence, handoff=False, items=None, whatsapp=None):
         return {"reply": reply, "sources": sources, "confidence": round(float(confidence), 3),
-                "handoff": handoff, "items": items or [], "kb_version": self.version}
+                "handoff": handoff, "items": items or [], "whatsapp": whatsapp, "kb_version": self.version}
 
-    def _handoff(self, confidence):
+    def _handoff(self, confidence, message="", product=None):
         if self.whatsapp:
             reply = (f"I'm not sure, and I'd rather not guess. Our Woodstock team can help on WhatsApp: "
                      f"https://wa.me/{self.whatsapp}")
         else:
             reply = "I'm not sure, and I'd rather not guess. Please ask our team directly; they'll help."
-        return self._result(reply, [], confidence, handoff=True)
+        # The WhatsApp message arrives already typed, so the shopper doesn't have to ask twice.
+        about = f" (about {product['title']}, {product['id']})" if product else ""
+        text = f"Hi Second Story! I asked your shop assistant{about}: \"{message[:300]}\""
+        return self._result(reply, [], confidence, handoff=True,
+                            whatsapp=wa_link(self.whatsapp, text) if message else wa_link(self.whatsapp))
 
     def _item_summary(self, item):
         g = self.store.grades[item["grade"]]
         return {"id": item["id"], "title": item["title"], "price_zar": item["price_zar"],
                 "grade": item["grade"], "grade_label": g["label"], "status": item["status"]}
 
-    def answer(self, message, frame="01_Home", product_id=None, product_meta=None):
+    def answer(self, message, frame="01_Home", product_id=None, product_meta=None, shown_question=None):
+        """shown_question: the shopper's own words when `message` is a translation of them; a
+        WhatsApp handoff then carries what they actually typed."""
         message = str(message or "").strip()
         if not message:
             return self._result("Ask me about an item, delivery, grading or collection.", [], 0.0)
@@ -151,7 +158,7 @@ class Assistant:
         product = self.store.items.get(product_id) if product_id else None
         hits = self.search(message)
         if not hits:
-            return self._handoff(0.0)
+            return self._handoff(0.0, shown_question or message, product)
 
         top_fact = next(((d, s) for k, d, s in hits if k == "fact"), (None, 0.0))
         top_item = next(((d, s) for k, d, s in hits if k == "item"), (None, 0.0))
@@ -193,4 +200,4 @@ class Assistant:
         if top_fact[0] and top_fact[1] >= MIN_SCORE:
             fact = self.facts[top_fact[0]]
             return self._result(fact["answer"], [f"fact:{fact['id']}"], top_fact[1])
-        return self._handoff(best_score)
+        return self._handoff(best_score, shown_question or message, product)

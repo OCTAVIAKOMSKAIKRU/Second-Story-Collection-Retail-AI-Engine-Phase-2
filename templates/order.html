@@ -41,6 +41,31 @@
     {% if fulfilment.courier_ref and fulfilment.status == "dispatched" %}Tracking reference: <strong>{{ fulfilment.courier_ref }}</strong>.{% endif %}
   </p>
   {% endif %}
+  {# The next thing the shopper needs to do, as a WhatsApp message they only have to finish. #}
+  {% if owner and order.status in ("awaiting_payment", "paid") and not (order.refunded and order.refunded >= order.total) %}
+    {% set ref = "order " ~ order.order_id %}
+    {% if fulfilment and fulfilment.status == "dispatched" %}
+      {% set wa = whatsapp("Hi Second Story! Checking on " ~ ref ~ (", tracking " ~ fulfilment.courier_ref if fulfilment.courier_ref else "") ~ ". ") %}
+      {% set wa_title, wa_text, wa_label = "Your parcel is on its way", "Questions about the delivery? Message us with your order already filled in.", "Ask about my parcel" %}
+    {% elif fulfilment %}
+      {% set wa = none %}
+    {% elif order.delivery_id == "woodstock" %}
+      {% set wa = whatsapp("Hi Second Story! I'd like to collect " ~ ref ~ " in Woodstock. Times that suit me: ") %}
+      {% set wa_title, wa_text, wa_label = "Next: pick a collection time", "Send us a time that suits you. Your order number is already in the message.", "Arrange collection on WhatsApp" %}
+    {% else %}
+      {% set wa = whatsapp("Hi Second Story! My delivery details for " ~ ref ~ " (" ~ delivery.label ~ "): ") %}
+      {% set wa_title, wa_text, wa_label = "Next: send your delivery details",
+         ("Tell us your nearest PAXI point" if order.delivery_id == "paxi" else "Tell us your nearest Postnet branch" if order.delivery_id == "postnet" else "Send the street address for delivery")
+         ~ ". Your order number is already in the message.", "Send details on WhatsApp" %}
+    {% endif %}
+    {% if wa %}
+    <div class="next-step" data-next-step>
+      <p class="next-step-title">{{ wa_title }}</p>
+      <p>{{ wa_text }}</p>
+      <a class="button wa-button" href="{{ wa }}" target="_blank" rel="noopener" data-wa="order">{{ wa_label }}</a>
+    </div>
+    {% endif %}
+  {% endif %}
   <table class="lines">
     <tbody>
       {% for l in order.lines %}

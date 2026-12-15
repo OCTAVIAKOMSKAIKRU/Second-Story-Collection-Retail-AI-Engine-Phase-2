@@ -156,6 +156,24 @@ input[aria-invalid="true"] { border-color: #8a2f1d; }
 .status-confirmed { color: var(--moss); }
 .status-owner_to_confirm, .status-not_live, .status-not_published { color: var(--clay); }
 
+/* ---- WhatsApp touchpoints and checkout ---- */
+.wa-link { display: inline-flex; align-items: center; gap: .45rem; margin-top: .9rem; color: var(--moss); font-weight: 600; font-size: .92rem; text-decoration: none; border-bottom: 1px solid var(--sage-2); padding-bottom: .1rem; }
+.wa-link::before, .wa-button::before, .msg-handoff-link::before, .assistant-chip.is-wa::before { content: ""; width: .55rem; height: .55rem; border-radius: 50%; background: var(--olive); box-shadow: 0 0 0 3px rgba(165, 174, 111, .25); flex: none; }
+.wa-link:hover { color: var(--ink); border-color: var(--ink); }
+.product-info .wa-link { display: flex; width: max-content; }
+.next-step { margin: 1.5rem 0; padding: 1.25rem 1.4rem; background: var(--linen); border-left: 3px solid var(--olive); border-radius: 0 12px 12px 0; }
+.next-step-title { margin: 0 0 .3rem; font-weight: 700; }
+.next-step p { margin-top: 0; }
+.wa-button { display: inline-flex; align-items: center; gap: .55rem; }
+.button-wide { width: 100%; text-align: center; }
+.field-hint { display: block; margin-top: .3rem; font-size: .8rem; color: var(--moss); font-weight: 400; }
+.checkout-reassure { margin-top: .8rem; font-size: .85rem; color: var(--moss); text-align: center; }
+.cart-delivery { color: var(--moss); font-size: .92rem; }
+.assistant-chip.is-wa { display: inline-flex; align-items: center; gap: .4rem; text-decoration: none; border-color: var(--sage-2); background: var(--paper); }
+.msg-lang { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .6rem; margin: .45rem 0 0; font-size: .72rem; color: var(--moss); }
+.msg-lang-toggle { background: none; border: 0; padding: 0; font: 600 .72rem var(--text); color: var(--ink); text-decoration: underline; cursor: pointer; }
+.msg-handoff-note { display: block; margin-top: .4rem; font-size: .75rem; color: var(--moss); }
+
 /* ---- assistant: a quiet launcher that opens into a grounded conversation ---- */
 .assistant { position: fixed; right: 1.25rem; bottom: 1.25rem; z-index: 40; display: flex; flex-direction: column; align-items: flex-end; gap: .75rem; }
 .assistant-toggle { display: inline-flex; align-items: center; gap: .6rem; background: var(--ink); color: var(--paper); border: 0; border-radius: 999px;
@@ -191,7 +209,7 @@ input[aria-invalid="true"] { border-color: #8a2f1d; }
 .msg-bot { align-self: flex-start; background: var(--linen); border-bottom-left-radius: 4px; }
 .msg-bot.is-handoff { background: #fff; border: 1px solid var(--clay); }
 .msg-flag { display: block; font-size: .68rem; letter-spacing: .14em; text-transform: uppercase; color: var(--clay); margin-bottom: .3rem; }
-.msg-handoff-link { display: inline-block; margin-top: .4rem; padding: .35rem .8rem; border-radius: 999px; background: var(--clay); color: #fff; text-decoration: none; font-weight: 600; }
+.msg-handoff-link { display: inline-flex; align-items: center; gap: .45rem; margin-top: .4rem; padding: .35rem .8rem; border-radius: 999px; background: var(--clay); color: #fff; text-decoration: none; font-weight: 600; }
 .msg-handoff-link:hover { color: #fff; background: var(--ink); }
 .msg-items { list-style: none; margin: .55rem 0 0; padding: 0; display: grid; gap: .4rem; }
 .msg-item { display: grid; gap: .1rem; padding: .5rem .7rem; background: var(--paper); border: 1px solid var(--line); border-radius: 10px; text-decoration: none;

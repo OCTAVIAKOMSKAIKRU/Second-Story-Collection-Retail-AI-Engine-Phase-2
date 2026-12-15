@@ -22,7 +22,8 @@
         <legend>Your details</legend>
         <label>Name<input name="name" autocomplete="name" required maxlength="100"></label>
         <label>Email<input name="email" type="email" autocomplete="email" required maxlength="200"></label>
-        <label>Phone<input name="phone" type="tel" autocomplete="tel" required placeholder="082 123 4567"></label>
+        <label>Phone<input name="phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="082 123 4567"
+          aria-describedby="phone-hint"><small class="field-hint" id="phone-hint">We use it to arrange delivery with you, by WhatsApp or a call.</small></label>
         <label class="check">
           <input type="checkbox" name="consent">
           <span>I agree that Second Story Collective may use my name, email and phone number only to arrange
@@ -38,7 +39,10 @@
       <p class="payment-note"><strong>Payment.</strong> {{ store.fact('payment').answer }} The pieces are held for you meanwhile.</p>
       {% endif %}
       <p class="form-error" data-form-error role="alert" hidden></p>
-      <button class="button" type="submit" data-place-order>Place order</button>
+      <button class="button button-wide" type="submit" data-place-order>Place order</button>
+      <p class="checkout-reassure">Your pieces are held as soon as you place the order. Nothing is charged on this page.
+        {% set wa = whatsapp("Hi Second Story! I have a question before I place my order: ") %}
+        {% if wa %}<br><a class="wa-link" href="{{ wa }}" target="_blank" rel="noopener" data-wa="checkout">Questions first? WhatsApp us</a>{% endif %}</p>
     </form>
   </div>
 </section>
