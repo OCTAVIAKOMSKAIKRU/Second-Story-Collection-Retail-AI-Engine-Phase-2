@@ -4,6 +4,7 @@
 (function () {
   "use strict";
   var CART_KEY = "ss_cart";
+  var LAST_ORDER_KEY = "ss_last_order";  // this tab's latest order, so "back" after checkout doesn't look lost
   var body = document.body;
   var frame = body.getAttribute("data-frame") || "01_Home";
   var productId = body.getAttribute("data-product-id");
@@ -52,6 +53,11 @@
     });
   });
 
+  function lastOrder() {
+    try { var id = sessionStorage.getItem(LAST_ORDER_KEY) || ""; return /^SS-[0-9A-F]{12}$/.test(id) ? id : null; }
+    catch (e) { return null; }
+  }
+
   // ---- cart page --------------------------------------------------------------------------
   function renderLines(container, quote, removable) {
     container.textContent = "";
@@ -62,7 +68,12 @@
       writeCart(readCart().filter(function (id) { return quote.unavailable.indexOf(id) === -1; }));
     }
     if (!quote.lines.length) {
-      container.appendChild(el("p", { className: "empty" }, ["Your cart is empty. ", el("a", { href: "/shop", text: "Browse the collection" })]));
+      var placed = lastOrder();
+      container.appendChild(placed
+        ? el("p", { className: "order-placed-note" }, ["Your order " + placed + " is placed, and your cart was emptied. ",
+            el("a", { href: "/order/" + encodeURIComponent(placed), text: "View your order" }), " · ",
+            el("a", { href: "/shop", text: "Keep browsing" })])
+        : el("p", { className: "empty" }, ["Your cart is empty. ", el("a", { href: "/shop", text: "Browse the collection" })]));
       return false;
     }
     var rows = quote.lines.map(function (l) {
@@ -134,6 +145,7 @@
         consent: form.elements.consent.checked
       }).then(function (r) {
         if (r.ok && r.body.status === "success") {
+          try { sessionStorage.setItem(LAST_ORDER_KEY, r.body.order_id); } catch (e) { /* storage off: fine */ }
           writeCart([]);
           window.location.assign("/order/" + encodeURIComponent(r.body.order_id));
           return;
@@ -149,6 +161,14 @@
       }).then(function () { btn.disabled = false; btn.textContent = placeLabel; });
     });
   }
+
+  // Back/forward can restore a page from the browser's cache exactly as it was left, with a cart that has
+  // since been ordered. Re-read the cart so the page shows the truth (and the order just placed).
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    loadCart();
+    if (form) loadSummary();
+  });
 
   // ---- pay for an order ------------------------------------------------------------------
   // The server creates the payment with the provider and answers with the provider's https page.
