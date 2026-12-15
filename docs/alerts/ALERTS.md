@@ -14,7 +14,7 @@ That page shows which settings are present and sends a test email. It never show
 | Security | A payment notification failed its signature check; repeated wrong staff keys on the alerts page | |
 | Payments | A confirmed payment couldn't be applied (amount differs, or the order wasn't awaiting payment) | Unpaid orders holding items for 24+ hours; payments pending for 48+ hours |
 | Data | Personal data in the event log; the event log doesn't balance; logged orders missing from the database | Assistant handing off more than 30% of questions, or unsure more than 40% of the time (once there are 20+ questions); unknown pages; quarantined log lines |
-| GitHub | Shop tests failed on main; the nightly build check failed | |
+| GitHub | Shop tests or the bot training ("Train and Deploy Second Story Bot") failed on main; the nightly build check failed | |
 
 Each urgent rule emails at most once an hour (`ALERT_COOLDOWN_MINUTES`). Repeats are still recorded.
 Every alert is written to `data/alerts/alerts.jsonl` before any email is sent. The folder is ignored by git.
@@ -94,7 +94,7 @@ missing or Gmail refuses them. The first email may land in spam: mark it "Not sp
 
 ## GitHub Actions (`.github/workflows/alerts.yml`)
 
-- **Shop tests fail on main:** emails both of you with the run link.
+- **Shop tests or the bot training fail on main:** emails both of you with the run link and which workflow failed.
 - **Nightly at 05:17 SAST:** runs `scripts/validate_local.py` and emails you if it fails.
 - **Run workflow:** `send-test-email` or `nightly-check`, on demand.
 
