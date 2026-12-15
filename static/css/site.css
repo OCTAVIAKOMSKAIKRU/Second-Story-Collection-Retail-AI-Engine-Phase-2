@@ -221,3 +221,32 @@ code { font: .88em ui-monospace, Consolas, monospace; background: var(--linen); 
 .note { background: var(--linen); padding: .75rem 1rem; font-size: .92rem; }
 .empty-state { color: var(--moss); font-style: italic; }
 .ops .lines th { text-align: left; font-size: .82rem; border-bottom: 1px solid var(--line); padding: .4rem 0; }
+
+/* ---- staff: weekly report. Stat tiles, then meter lists (one olive ramp: sage track, moss fill) ---- */
+.report-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; }
+.report-head h1 em { font-style: italic; font-weight: 300; }
+.week-nav { display: flex; gap: 1.25rem; font-size: .95rem; }
+.kpis { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin: 1.5rem 0; }
+.kpi { border: 1px solid var(--line); background: #fff; padding: 1.1rem 1.2rem; }
+.kpi-label { margin: 0; font-size: .85rem; color: var(--moss); }
+.kpi-value { margin: .15rem 0 .25rem; font-size: 2.4rem; font-weight: 600; line-height: 1.1; }
+.kpi-delta { display: block; font-size: .85rem; }
+.kpi-delta.is-good { color: var(--moss); }
+.kpi-delta.is-bad { color: #8a2f1d; }
+.kpi-sub { margin: .5rem 0 0; font-size: .82rem; color: var(--moss); }
+.report-grid { display: grid; gap: 0 3rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); }
+.meters { list-style: none; padding: 0; margin: .75rem 0; }
+.meters li { display: grid; grid-template-columns: 10rem 1fr 6.5rem; gap: .75rem; align-items: center; padding: .3rem 0; font-size: .92rem; }
+.meter { width: 100%; height: 8px; display: block; }
+.meter-track { fill: var(--sage-1); }
+.meter-fill { fill: var(--moss); }
+.meter-figure { text-align: right; font-variant-numeric: tabular-nums; }
+.actions { margin: .25rem 0 0; padding-left: 1.2rem; }
+.actions li { margin-bottom: .35rem; }
+.report .lines { margin-top: .5rem; }
+.report .lines th.num { text-align: right; white-space: normal; }
+.table-wrap { overflow-x: auto; }
+@media (max-width: 560px) {
+  .meters li { grid-template-columns: 1fr auto; }
+  .meters li .meter { grid-column: 1 / -1; grid-row: 2; }
+}
