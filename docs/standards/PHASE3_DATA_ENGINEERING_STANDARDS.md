@@ -1,9 +1,32 @@
 # Phase 3 Data & Analytics Engineering Standards
 
-**Status:** Proposed. None of this is implemented in this repository yet. Section 5 shows how far the current code is from it.
+**Status:** Proposed as group standards (not yet approved). **In this repository, partly implemented as of 2026-12-15:** see section 0. The gap register in section 5 shows the status of each finding.
 **Applies to:** every Second Story product that collects, transforms or loads data: Retail AI Engine, Home Discovery, Finance MVP, and client analytics work done under the group.
 **Related:** Home Discovery's `docs/PHASE3_DATA_STANDARDS.md` (v0.1, 13 Dec 2026) came first and covers caching, metric honesty and incident history in more depth. `PHASE2_ALIGNMENT_AUDIT.md` §6 recommends merging the two docs.
 **Parent standard:** Mamba ("Understand the system. Protect the data. Make the right change. Verify the result. Report the truth.")
+
+---
+
+## 0. Where this repository stands (checked against the code, 2026-12-15)
+
+"Done" means implemented **and** tested here. "Partial" names what's missing. Nothing has been loaded into BigQuery or run on a hosted PostgreSQL yet, so everything below has only run locally and in CI.
+
+| Std | Status | Evidence in this repo | Missing |
+|---|---|---|---|
+| S1 Parsing | Partial | Events have a declared schema (`events-v1`) with UTC `ts`; BigQuery schemas in `db/bigquery/`; the export stamps `pipeline_version` | No raw/staged/curated layers yet (nothing loaded); no freshness SLO written down |
+| S2 Validate | Partial | Catalogue and store-fact gates stop the app at start-up (`store/catalog.py`); event-line gates (`scripts/events_report.check_line`); the export quarantines failures with a reason | No gates on BigQuery tables yet |
+| S3 Log | Partial | Balanced run ledger in the events report and in every export manifest (`lines_read = exported + quarantined + duplicates`); validator runs logged to `data/runs/validate_runs.jsonl` | One run-log schema across pipelines (`triggered_by`, `bytes_processed`) |
+| S4 Anomaly | Partial | 15 alert rules (`store/alerts.py`), including unbalanced ledger, personal data in a log, high assistant handoff, stale payments, events quarantined, CI failed | Volume and freshness monitors on loaded tables; email sending not yet configured |
+| S5 Backfill | Designed | Day partitions loaded with `--replace` make re-runs idempotent (`scripts/export_bigquery.py`) | A written backfill runbook; nothing to backfill yet |
+| S6 Privacy | Done (shop side) | `scrub()`/`redact()`; export allow-lists; keyed HMAC-SHA-256 `pii_key` + `orders.customer_key`; `docs/privacy/PRIVACY_STANDARD.md` with a personal-data list and a security review register | Retention periods (legal answer); subject-request tooling; the security reviews themselves |
+| S7 Reconciliation | Partial | The PostgreSQL rehearsal checks row counts, empty values per column and money totals (CI, 265 passed); export manifests carry the totals to check after loading | The check against BigQuery after a real load; the per-account ledger (accounts design §6) |
+| S8 Determinism | Done | Retrieval and shop tools are deterministic (tests repeat answers); exports are sorted and byte-identical on re-run (test) | |
+| S9 Cost | Designed | Batch loads only; day partitions with `require_partition_filter` | `maximum_bytes_billed` on scheduled queries; a GCP project and budget alerts |
+| S10 Metrics | Done for the weekly report | One written definition per metric at the top of `store/reporting.py` (sale, net takings, conversion, sell-through…) | Reuse the same definitions in SQL once BigQuery is live; repeat-buyer rate (needs `customer_key`) |
+| S11 AI governance | Done | One fact source (`data/store_facts.json`); every answer names its `sources` and `kb_version`; low score hands off; live-data tools read systems of record; fixed question sets in tests | A larger evaluation set built from real unanswered questions |
+| S12 Agentic ops | Policy set | The assistant may read and must not act (`docs/assistant/AGENTIC_READINESS.md` §4) | No agent-triggered runs exist; `triggered_by = agent` comes with S3's run-log schema |
+| S13 Source ethics | Not applicable here | This repo collects nothing from other sites; photos must be the team's own (`check_photo`) | Applies to Home Discovery |
+| S14 Testing | Done | 264 tests on synthetic fixtures; CI runs them, including PostgreSQL 16 as a service | SQL tests once BigQuery transforms exist |
 
 ---
 
@@ -146,27 +169,31 @@ A worked example of this checklist applied to the PEP forensic timeline is in `Q
 
 ## 5. Gap register: this repository today
 
-I checked each finding in the code on 2026-12-14. None of them has been fixed. They're recorded here so Phase 3 starts from evidence.
+I checked each finding in the code on 2026-12-14, and **re-checked them on 2026-12-15** (the **Now** column).
 
-| Area | Finding | Evidence | Standard |
-|---|---|---|---|
-| Logging | The CSV log strips commas from queries and uses `", "` as the delimiter, so the data is altered and the file needs custom parsing. | `main.py` `log_query()` | S1, S3 |
-| Logging | Raw user chat text is logged with no scrubbing. Users will type phone numbers and emails. | `main.py` `log_query()` | S6 |
-| Logging | The log has no `session_id`, `model_version`, `product_id` or outcome, so you can't link a question to a sale. | `market_intelligence.csv` header | S3, S10 |
-| Logging | Timestamps are local time with no time zone. | `datetime.datetime.now()` | S1 |
-| API | The full request payload is printed to stdout, and exception text is returned to the client. | `app.py` lines 12 and 33–34 | S6 |
-| API | CORS is open to all origins. | `app.py` `CORS(app)` | S6 |
-| Model | No random seed, and the model retrains on import whenever the pickle is missing. | `main.py` init block | S8, S11 |
-| Model | A low-confidence query is still logged with its wrong tag: "car tires" is logged as `payment_methods` at 0.44 confidence. | `market_intelligence.csv` row 5 | S4, S11 |
-| Facts | The chatbot gives contradictory delivery promises. One response says PAXI is 7–9 days; another says "standard 3–5 days, free over R1000". | `data/basic_ecom.json` `shipping` | S11 |
-| Facts | The WhatsApp handoff URL is a placeholder (`YOURNUMBER`). | `main.py` `get_response()` | S11 |
-| CI | The workflow has never run on this repo (the Actions API shows 0 runs). It pins TF 2.15 while the README says 2.20, and it uses `actions/upload-artifact@v3`, which GitHub has deprecated. Expect it to fail once enabled. | `.github/workflows/main.yml` | S14 |
-| Repo | A 93 MB `miniconda.exe` and the trained model binaries are committed. | `git ls-files` | Hygiene |
-| Secrets | `.env` is tracked but empty in every commit. It isn't in `.gitignore`, so the next person to put a key in it will commit that key. | `git log -- .env` | S6 |
+The live shop (`app.py` + `store/`) no longer uses the Phase 2 engine. `main.py` is legacy and runs only with `scripts/validate_local.py --legacy`. Findings that live in `main.py` are therefore *retired* from the live path but still present in the file.
+
+| Area | Finding | Evidence | Standard | Now (2026-12-15) |
+|---|---|---|---|---|
+| Logging | The CSV log strips commas from queries and uses `", "` as the delimiter, so the data is altered and the file needs custom parsing. | `main.py` `log_query()` | S1, S3 | **Retired:** the live app writes structured JSON-lines events (`store/events.py`) |
+| Logging | Raw user chat text is logged with no scrubbing. Users will type phone numbers and emails. | `main.py` `log_query()` | S6 | **Fixed in the live app:** queries pass through `scrub()` before logging |
+| Logging | The log has no `session_id`, `model_version`, `product_id` or outcome, so you can't link a question to a sale. | `market_intelligence.csv` header | S3, S10 | **Fixed:** events carry `session_id`, `kb_version`, `item_id`, `order_id`, `handoff`, `outcome` |
+| Logging | Timestamps are local time with no time zone. | `datetime.datetime.now()` | S1 | **Fixed:** UTC ISO timestamps (`...Z`) |
+| API | The full request payload is printed to stdout, and exception text is returned to the client. | `app.py` lines 12 and 33–34 | S6 | **Fixed:** no payload printing; only user-facing validation messages are returned |
+| API | CORS is open to all origins. | `app.py` `CORS(app)` | S6 | **Fixed:** CORS only for `/chat`, and only for origins in `ALLOWED_ORIGINS` |
+| Model | No random seed, and the model retrains on import whenever the pickle is missing. | `main.py` init block | S8, S11 | **Retired:** the live assistant has no trained model (deterministic TF-IDF) |
+| Model | A low-confidence query is still logged with its wrong tag: "car tires" is logged as `payment_methods` at 0.44 confidence. | `market_intelligence.csv` row 5 | S4, S11 | **Fixed:** below `MIN_SCORE` the assistant hands off and logs `handoff=true` |
+| Facts | The chatbot gives contradictory delivery promises. One response says PAXI is 7–9 days; another says "standard 3–5 days, free over R1000". | `data/basic_ecom.json` `shipping` | S11 | **Fixed:** one fact source, `data/store_facts.json`; the contradicting line wasn't carried over |
+| Facts | The WhatsApp handoff URL is a placeholder (`YOURNUMBER`). | `main.py` `get_response()` | S11 | **Fixed in the live app:** the shop number lives in `store_facts.json` (legacy `main.py` still has the placeholder) |
+| CI | The workflow has never run on this repo (the Actions API shows 0 runs). It pins TF 2.15 while the README says 2.20, and it uses `actions/upload-artifact@v3`, which GitHub has deprecated. Expect it to fail once enabled. | `.github/workflows/main.yml` | S14 | **Fixed:** `tests.yml` runs on every push; `main.yml` succeeds on main; `upload-artifact` pinned to v4.6.2 |
+| Repo | A 93 MB `miniconda.exe` and the trained model binaries are committed. | `git ls-files` | Hygiene | **Open:** still tracked; removing them is your decision |
+| Secrets | `.env` is tracked but empty in every commit. It isn't in `.gitignore`, so the next person to put a key in it will commit that key. | `git log -- .env` | S6 | **Fixed:** `.env` is untracked and listed in `.gitignore` |
 
 ---
 
 ## 6. Recommended Phase 3 order
+
+Progress on 2026-12-15: steps 1 and 2 are done in this repo; 3 and 4 are partial (see section 0); 5 has its policy written but nothing built.
 
 1. **S3 + S6 first, in this repo:** replace the CSV logger with a structured event log (JSON lines → BigQuery), add a scrubber, and add `session_id` and `model_version`. Everything else depends on trustworthy logs.
 2. **S11:** move delivery, warranty and pricing facts into one table the bot reads from. Fix the contradiction.
@@ -175,3 +202,11 @@ I checked each finding in the code on 2026-12-14. None of them has been fixed. T
 5. **S12:** only after 1–4 are in place, let agents trigger runs.
 
 Backfill (S5) waits until there's a curated table worth backfilling.
+
+**Next, to finish Phase 3 in this repo:**
+- load one synthetic export into a real BigQuery project and reconcile it against the manifest (S7, S9);
+- write the freshness SLO and volume monitors for the loaded tables (S1, S4);
+- set retention periods (S6, needs a legal answer);
+- give all pipelines one run-log schema (S3, S12).
+
+Each needs a decision or access listed in `docs/data/DATA_PLATFORM_STRATEGY.md` §4.
