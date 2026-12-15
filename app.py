@@ -150,7 +150,8 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
             abort(404)
         owner = orders.is_owner(order_id, session_id())
         return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]],
-                               can_pay=owner and o["status"] == "awaiting_payment")
+                               can_pay=owner and o["status"] == "awaiting_payment",
+                               fulfilment=orders.fulfilment(order_id) if owner else None)  # tracking: buyer only
 
     @app.get("/about")
     def about():

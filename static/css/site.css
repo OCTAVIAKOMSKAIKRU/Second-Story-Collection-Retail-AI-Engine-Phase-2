@@ -245,6 +245,7 @@ code { font: .88em ui-monospace, Consolas, monospace; background: var(--linen); 
 .actions li { margin-bottom: .35rem; }
 .report .lines { margin-top: .5rem; }
 .report .lines th.num { text-align: right; white-space: normal; }
+.report .lines .num + .num { padding-left: .75rem; }  /* keep number columns apart on narrow screens */
 .table-wrap { overflow-x: auto; }
 @media (max-width: 560px) {
   .meters li { grid-template-columns: 1fr auto; }

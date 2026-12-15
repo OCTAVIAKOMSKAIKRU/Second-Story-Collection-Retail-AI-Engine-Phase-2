@@ -79,6 +79,14 @@ RULES = {
     "events_quarantined": Rule(
         "data", DIGEST, "Event log lines were quarantined",
         "Some lines failed the schema gates. The events report lists the reasons."),
+    "orders_not_dispatched": Rule(
+        "orders", DIGEST, "Paid orders not sent after 2 days",
+        "These orders were paid over 48 hours ago and nothing is recorded as sent or collected. Arrange delivery "
+        "with the shopper, then record it: python scripts/fulfil.py dispatch <order> (see fulfil.py todo)."),
+    "returns_need_attention": Rule(
+        "orders", DIGEST, "Returns waiting on you",
+        "Pieces are back with you but not yet restocked or written off, or were expected back over 7 days ago and "
+        "haven't arrived. Decide with python scripts/returns.py restock|write-off <id>; chase the ones not back."),
     "ci_failed": Rule(
         "ops", URGENT, "Shop checks failed on GitHub",
         "Tests or the nightly build check failed on main. Open the run link, find the first failing step, and "

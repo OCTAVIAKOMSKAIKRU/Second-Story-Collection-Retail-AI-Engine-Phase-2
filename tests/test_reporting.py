@@ -200,3 +200,67 @@ def test_script_prints_json_and_fails_email_when_not_configured(app, week, capsy
     assert ops_report.main(args + ["--json"]) == 0
     assert json.loads(capsys.readouterr().out)["week_start"] == "2026-12-07"
     assert ops_report.main(args + ["--email"]) == 1   # no ALERT_* settings in tests
+
+
+def add_fulfilment_and_returns(week):
+    """On top of the week: A (PAXI) sent Wed 9 Dec 08:00Z, delivered Sat 12 Dec 08:00Z (3.0 days, promised 9);
+    B (Courier Guy, no day promise) sent Fri 11 Dec 12:00Z, still on its way; D collected Thu 3 Dec (the week
+    before). A's SSC-0010 (R260) came back (changed mind) and was restocked Sun 13 Dec 10:00Z."""
+    with sqlite3.connect(week["db"]) as db:
+        d = db.execute("SELECT order_id FROM orders WHERE order_id NOT IN (?, ?, ?)",
+                       (week["a"], week["b"], week["c"])).fetchone()[0]
+        rows = [(week["a"], "paxi", "delivered", "whatsapp", 9, "2026-12-09T08:00:00Z", "2026-12-12T08:00:00Z"),
+                (week["b"], "courier_guy", "dispatched", "phone", None, "2026-12-11T12:00:00Z", None),
+                (d, "woodstock", "delivered", "collection", None, "2026-12-03T09:00:00Z", "2026-12-03T09:00:00Z")]
+        for oid, deliv, status, arranged, promised, sent, done in rows:
+            db.execute("INSERT INTO fulfilments (order_id, delivery_id, status, address_arranged, promised_days, "
+                       "dispatched_at, dispatched_by, delivered_at, updated_at) VALUES (?,?,?,?,?,?, 'staff-a', ?, ?)",
+                       (oid, deliv, status, arranged, promised, sent, done, sent))
+        db.execute("INSERT INTO returns (order_id, item_id, reason, status, requested_by, requested_at, received_by, "
+                   "received_at, decided_by, decided_at, updated_at) VALUES (?, 'SSC-0010', 'changed_mind', 'restocked', "
+                   "'staff-a', '2026-12-12T09:00:00Z', 'staff-a', '2026-12-12T15:00:00Z', 'staff-b', "
+                   "'2026-12-13T10:00:00Z', '2026-12-13T10:00:00Z')", (week["a"],))
+        db.execute("DELETE FROM reservations WHERE item_id = 'SSC-0010'")  # what restocking does
+
+
+def test_fulfilment_and_returns(app, week):
+    add_fulfilment_and_returns(week)
+    r = build(app, week)
+    fu, rt = r["fulfilment"], r["returns"]
+    assert (fu["dispatched_in_week"], fu["collected_in_week"]) == (2, 0)
+    assert fu["median_days_to_dispatch"] == 0.95                      # 0.9 days (A) and 1.0 day (B)
+    assert (fu["awaiting_dispatch_now"], fu["oldest_waiting_days"], fu["on_the_way_now"]) == (0, None, 1)
+    c = {x["id"]: x for x in fu["couriers"]}
+    assert (c["paxi"]["sent"], c["paxi"]["delivered"], c["paxi"]["median_days"]) == (1, 1, 3.0)
+    assert (c["paxi"]["on_time"], c["paxi"]["with_promise"]) == (1, 1)
+    assert (c["courier_guy"]["sent"], c["courier_guy"]["delivered"], c["courier_guy"]["with_promise"]) == (1, 0, 0)
+    assert "woodstock" not in c
+    assert rt == {"opened_in_week": 1, "return_rate": round(1 / 3, 4), "reasons": {"changed_mind": 1},
+                  "restocked_in_week": 1, "restocked_value_zar": 260, "written_off_in_week": 0,
+                  "written_off_value_zar": 0, "awaiting_arrival_now": 0, "awaiting_decision_now": 0}
+    s = r["stock"]
+    assert (s["sold_in_week"], s["on_offer_at_week_start"]) == (3, 11)  # the sale still happened this week
+    assert s["on_offer_now"] == 8                                      # but the kettle is back on offer
+    assert not any("not sent after 2 days" in a for a in r["actions"])
+    text = reporting.as_text(r)
+    assert "FULFILMENT AND RETURNS" in text and "on time 1 of 1 (7-9 days)" in text and "restocked 1 (R260" in text
+
+
+def test_unsent_paid_orders_are_flagged(app, week):
+    r = build(app, week)                    # nothing recorded as sent: A, B and D are all waiting
+    assert r["fulfilment"]["awaiting_dispatch_now"] == 3
+    assert any("3 paid order(s) not sent after 2 days" in a for a in r["actions"])
+
+
+def test_older_database_without_the_new_tables_still_reports(app, week):
+    with sqlite3.connect(week["db"]) as db:
+        db.execute("DROP TABLE returns")    # a scratch copy of the week, as a database from before step 3
+        db.execute("DROP TABLE fulfilments")
+    r = build(app, week)
+    assert r["returns"]["opened_in_week"] == 0 and r["fulfilment"]["dispatched_in_week"] == 0
+
+
+def test_staff_page_shows_fulfilment_and_returns(client, week):
+    add_fulfilment_and_returns(week)
+    page = client.get("/ops/report?week=2026-12-09").get_data(as_text=True)
+    assert "Fulfilment · sent and delivered" in page and "1 of 1" in page and "changed mind 1" in page
