@@ -43,6 +43,20 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirement
 PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
 ```
 
+**Shareable local stack (Docker).** Anyone with Docker gets the same shop:
+
+```bash
+docker compose up --build          # http://localhost:5000, demo payments, data kept in a Docker volume
+```
+
+- If Docker Hub rate-limits the pull, add `--build-arg BASE=public.ecr.aws/docker/library/python:3.12-slim`.
+- Optional settings go in an untracked `.env` file next to `docker-compose.yml`. `.env` is never copied into the image.
+- Staff pages (`/ops/...`) answer 404 in the container unless `OPS_KEY` is set. They fail closed, because the container never sees you as "this computer".
+- `docker compose --profile data up -d postgres` starts PostgreSQL 16 for `scripts/pg_rehearsal.py`. The rehearsal needs `psql` on your machine.
+- **Development only:** this is Flask's built-in server, not a production deployment.
+
+Data model, ledger rules and the BigQuery QA checks: `docs/data/ERD.md`.
+
 | Part | Where | Standard |
 |---|---|---|
 | Catalogue (single items, graded) with start-up gates | `data/catalog.json`, `store/catalog.py` | S2 |
