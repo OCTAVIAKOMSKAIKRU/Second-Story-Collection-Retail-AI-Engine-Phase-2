@@ -15,6 +15,7 @@ What it runs, and what a PASS means:
   7 payments env  which providers your environment would switch on; secrets are never printed
   8 translation env  whether Botlhale translation is on and how much of the monthly budget is used
   8 pii hash key  whether PII_HASH_KEY is set and long enough for keyed customer hashes; never printed
+  8 accounts env  whether shopper sign-in is off, in demo mode or sending real emails, and why
   8 alerts env    whether email alerts are set up (recipients, sender, app password); values never printed
   9 repo hygiene  untracked .env, no large binaries added, the legacy files are reported
 Everything is written to a temporary folder that is deleted afterwards, except one summary line
@@ -199,6 +200,19 @@ def pii_hash_key():
     return "WARN", f"{PII_KEY_ENV} not set: exports leave customer_key empty (no repeat-buyer counts)"
 
 
+@check("accounts env")
+def accounts_env():
+    from store.accounts import accounts_mode
+    mode, reason, _ = accounts_mode()
+    if mode == "off" and os.getenv("ACCOUNTS_ENABLED") != "1":
+        return "PASS", "shopper sign-in: off (ACCOUNTS_ENABLED is not 1)"
+    if mode == "off":
+        return "WARN", f"ACCOUNTS_ENABLED=1 but sign-in stays off: {reason}"
+    if mode == "demo":
+        return "WARN", "shopper sign-in: DEMO (links shown on screen to whoever asks; never on a public site)"
+    return "PASS", "shopper sign-in: ON, links sent by email (values not shown)"
+
+
 @check("alerts env")
 def alerts_env():
     from store.alerts import AlertConfig
@@ -255,6 +269,7 @@ def main(argv=None):
     payments_env()
     translation_env()
     pii_hash_key()
+    accounts_env()
     alerts_env()
     repo_hygiene()
     if args.legacy:

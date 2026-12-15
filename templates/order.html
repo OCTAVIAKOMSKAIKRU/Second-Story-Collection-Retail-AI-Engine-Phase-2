@@ -66,6 +66,14 @@
     </div>
     {% endif %}
   {% endif %}
+  {% if offer_account %}
+  <form class="next-step account-offer" method="post" action="/account/link">
+    <p class="next-step-title">Keep this order on any device</p>
+    <p>One tap: we email a sign-in link to the address on this order. No password.</p>
+    <input type="hidden" name="order_id" value="{{ order.order_id }}">
+    <button class="button" type="submit">Email me a sign-in link</button>
+  </form>
+  {% endif %}
   <table class="lines">
     <tbody>
       {% for l in order.lines %}
