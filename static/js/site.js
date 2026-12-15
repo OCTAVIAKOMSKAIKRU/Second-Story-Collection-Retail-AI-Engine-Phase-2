@@ -4,6 +4,9 @@
 (function () {
   "use strict";
   var CART_KEY = "ss_cart";
+  var LAST_ORDER_KEY = "ss_last_order";
+  var SAVED_KEY = "ss_saved";  // saved pieces: item ids only, on this browser
+  var MAX_SAVED = 50;  // this tab's latest order, so "back" after checkout doesn't look lost
   var body = document.body;
   var frame = body.getAttribute("data-frame") || "01_Home";
   var productId = body.getAttribute("data-product-id");
@@ -52,6 +55,44 @@
     });
   });
 
+  // ---- saved pieces ("Your pieces") ---------------------------------------------------------
+  function readSaved() {
+    try { var c = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); return Array.isArray(c) ? c.filter(function (x) { return typeof x === "string"; }) : []; }
+    catch (e) { return []; }
+  }
+  function writeSaved(ids) {
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(ids.filter(function (v, i, a) { return a.indexOf(v) === i; }).slice(-MAX_SAVED))); }
+    catch (e) { /* storage off: saving just doesn't persist */ }
+    updateSavedCount();
+  }
+  function updateSavedCount() {
+    var n = readSaved().length;
+    document.querySelectorAll("[data-saved-count]").forEach(function (node) { node.textContent = String(n); node.hidden = n === 0; });
+    document.querySelectorAll("[data-saved-count-inline]").forEach(function (node) { node.textContent = String(n); });
+  }
+  updateSavedCount();
+  function setSaveButton(btn, saved) {
+    btn.setAttribute("aria-pressed", saved ? "true" : "false");
+    var label = btn.querySelector("[data-save-label]");
+    if (label) label.textContent = saved ? "Saved" : "Save";
+  }
+  document.querySelectorAll("[data-save-item]").forEach(function (btn) {
+    var id = btn.getAttribute("data-save-item");
+    setSaveButton(btn, readSaved().indexOf(id) !== -1);
+    btn.addEventListener("click", function () {
+      var saved = readSaved(), at = saved.indexOf(id);
+      if (at === -1) { saved.push(id); track("save_item", id); } else { saved.splice(at, 1); track("unsave_item", id); }
+      writeSaved(saved);
+      setSaveButton(btn, at === -1);
+      btn.classList.remove("is-popping"); void btn.offsetWidth; if (at === -1) btn.classList.add("is-popping");
+    });
+  });
+
+  function lastOrder() {
+    try { var id = sessionStorage.getItem(LAST_ORDER_KEY) || ""; return /^SS-[0-9A-F]{12}$/.test(id) ? id : null; }
+    catch (e) { return null; }
+  }
+
   // ---- cart page --------------------------------------------------------------------------
   function renderLines(container, quote, removable) {
     container.textContent = "";
@@ -62,7 +103,12 @@
       writeCart(readCart().filter(function (id) { return quote.unavailable.indexOf(id) === -1; }));
     }
     if (!quote.lines.length) {
-      container.appendChild(el("p", { className: "empty" }, ["Your cart is empty. ", el("a", { href: "/shop", text: "Browse the collection" })]));
+      var placed = lastOrder();
+      container.appendChild(placed
+        ? el("p", { className: "order-placed-note" }, ["Your order " + placed + " is placed, and your cart was emptied. ",
+            el("a", { href: "/order/" + encodeURIComponent(placed), text: "View your order" }), " · ",
+            el("a", { href: "/shop", text: "Keep browsing" })])
+        : el("p", { className: "empty" }, ["Your cart is empty. ", el("a", { href: "/shop", text: "Browse the collection" })]));
       return false;
     }
     var rows = quote.lines.map(function (l) {
@@ -134,6 +180,7 @@
         consent: form.elements.consent.checked
       }).then(function (r) {
         if (r.ok && r.body.status === "success") {
+          try { sessionStorage.setItem(LAST_ORDER_KEY, r.body.order_id); } catch (e) { /* storage off: fine */ }
           writeCart([]);
           window.location.assign("/order/" + encodeURIComponent(r.body.order_id));
           return;
@@ -149,6 +196,14 @@
       }).then(function () { btn.disabled = false; btn.textContent = placeLabel; });
     });
   }
+
+  // Back/forward can restore a page from the browser's cache exactly as it was left, with a cart that has
+  // since been ordered. Re-read the cart so the page shows the truth (and the order just placed).
+  window.addEventListener("pageshow", function (e) {
+    if (!e.persisted) return;
+    loadCart();
+    if (form) loadSummary();
+  });
 
   // ---- pay for an order ------------------------------------------------------------------
   // The server creates the payment with the provider and answers with the provider's https page.
@@ -274,6 +329,111 @@
     show(0);
     setPlaying(playing);
   }
+
+  // ---- "Your pieces": saved pieces, with the next step for each ---------------------------------
+  var savedView = document.querySelector("[data-saved-view]");
+  var addAll = document.querySelector("[data-add-all]");
+  var profileCart = document.querySelector("[data-profile-cart]");
+  function renderProfileCart() {
+    if (!profileCart) return;
+    var n = readCart().length;
+    profileCart.textContent = "";
+    profileCart.hidden = n === 0;
+    if (n) profileCart.appendChild(el("span", {}, [n + (n === 1 ? " piece is" : " pieces are") + " waiting in your cart. ",
+      el("a", { className: "button", href: "/checkout", text: "Go to checkout" })]));
+  }
+  function leave(card, then) {
+    if (CALM) { then(); return; }
+    card.style.setProperty("--h", card.offsetHeight + "px");
+    card.classList.add("is-leaving");
+    var done = false;
+    function finish() { if (!done) { done = true; then(); } }
+    card.addEventListener("transitionend", finish);
+    setTimeout(finish, 450);
+  }
+  function savedCard(item, n) {
+    var inCart = readCart().indexOf(item.id) !== -1;
+    var url = "/item/" + encodeURIComponent(item.id);
+    var action;
+    if (item.your_order) {
+      action = el("p", { className: "saved-status is-yours" }, ["In your order " + item.your_order + ". ",
+        el("a", { href: "/order/" + encodeURIComponent(item.your_order), text: "View order" })]);
+    } else if (item.availability === "available" && inCart) {
+      action = el("a", { className: "button button-quiet", href: "/checkout", text: "In your cart · Checkout" });
+    } else if (item.availability === "available") {
+      action = el("button", { className: "button", type: "button", text: "Add to cart · " + rand(item.price_zar) });
+      action.addEventListener("click", function () {
+        var cart = readCart();
+        if (cart.indexOf(item.id) === -1) { cart.push(item.id); writeCart(cart); track("add_to_cart", item.id); }
+        loadSaved(false);
+      });
+    } else if (item.availability === "reserved") {
+      action = el("p", { className: "saved-status", text: "Reserved by someone else. If their order is cancelled, it comes back here." });
+    } else {
+      action = el("a", { className: "saved-status", href: "/shop?category=" + encodeURIComponent(item.category),
+                         text: "Sold. See more " + item.category.toLowerCase() });
+    }
+    var remove = el("button", { className: "saved-remove", type: "button", "aria-label": "Remove " + item.title + " from saved" }, ["×"]);
+    var card = el("article", { className: "saved-card is-" + (item.your_order ? "yours" : item.availability) }, [
+      el("a", { className: "saved-art", href: url, "aria-hidden": "true", tabindex: "-1" }, [el("span", { text: item.category })]),
+      el("div", { className: "saved-body" }, [
+        el("h3", {}, [el("a", { href: url, text: item.title })]),
+        el("p", { className: "saved-meta" }, [el("span", { className: "grade grade-" + item.grade.toLowerCase(), text: "Grade " + item.grade + " · " + item.grade_label }),
+                                               el("span", { className: "price", text: rand(item.price_zar) })]),
+        action
+      ]),
+      remove
+    ]);
+    remove.addEventListener("click", function () {
+      writeSaved(readSaved().filter(function (x) { return x !== item.id; }));
+      track("unsave_item", item.id);
+      leave(card, function () { loadSaved(false); });
+    });
+    if (!CALM) { card.classList.add("is-entering"); card.style.setProperty("--i", String(n)); }
+    return card;
+  }
+  function loadSaved(animate) {
+    if (!savedView) return;
+    renderProfileCart();
+    var ids = readSaved();
+    if (!ids.length) { showSaved([], animate); return; }
+    post("/api/items", { items: ids }).then(function (r) {
+      var items = (r.body && r.body.items) || [];
+      if (items.length !== ids.length) writeSaved(items.map(function (i) { return i.id; }));  // drop pieces no longer listed
+      showSaved(items, animate);
+    }).catch(function () { savedView.textContent = "We couldn't load your saved pieces. Please refresh the page."; });
+  }
+  function showSaved(items, animate) {
+    savedView.textContent = "";
+    // Available first (what you can still buy), newest save first within each group.
+    var order = { available: 0, yours: 1, reserved: 2, sold: 3 };
+    function rank(i) { return order[i.your_order ? "yours" : i.availability]; }
+    items = items.slice().reverse().sort(function (a, b) { return rank(a) - rank(b); });
+    if (!items.length) {
+      savedView.appendChild(el("p", { className: "empty" }, ["Nothing saved yet. Tap Save on any piece to keep it here. ",
+        el("a", { href: "/shop", text: "Browse the collection" })]));
+    }
+    items.forEach(function (item, n) {
+      var card = savedCard(item, n);
+      if (!animate) card.classList.remove("is-entering");
+      savedView.appendChild(card);
+    });
+    var cart = readCart();
+    var buyable = items.filter(function (i) { return i.availability === "available" && cart.indexOf(i.id) === -1; });
+    if (addAll) {
+      addAll.hidden = buyable.length < 2;
+      var sum = buyable.reduce(function (t, i) { return t + i.price_zar; }, 0);
+      addAll.textContent = "Add all " + buyable.length + " to cart · " + rand(sum);
+      addAll.onclick = function () {
+        var c = readCart();
+        buyable.forEach(function (i) { if (c.indexOf(i.id) === -1) { c.push(i.id); track("add_to_cart", i.id); } });
+        writeCart(c);
+        loadSaved(false);
+      };
+    }
+  }
+  loadSaved(true);
+  window.addEventListener("pageshow", function (e) { if (e.persisted) { updateSavedCount(); loadSaved(false); } });
 
   // ---- the launcher flips to its light form over dark sections, so it never sinks into them --
   var launcher = document.querySelector("[data-assistant]");

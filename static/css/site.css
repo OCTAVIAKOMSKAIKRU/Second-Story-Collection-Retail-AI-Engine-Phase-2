@@ -107,6 +107,8 @@ nav a[aria-current="page"], nav a:hover { border-bottom-color: var(--ink); color
 .filters label { display: flex; flex-direction: column; font-size: .85rem; gap: .25rem; }
 select, input { font: inherit; color: inherit; background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem .7rem; }
 .count, .empty { color: var(--moss); }
+.order-placed-note { padding: 1rem 1.1rem; border-left: 3px solid var(--moss); background: rgba(0,0,0,.03); }
+.order-placed-note a { font-weight: 600; }
 
 /* ---- product ---- */
 .product { display: grid; gap: 3rem; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; }
@@ -445,4 +447,79 @@ code { font: .88em ui-monospace, Consolas, monospace; background: var(--linen); 
 @media (max-width: 560px) {
   .meters li { grid-template-columns: 1fr auto; }
   .meters li .meter { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* ---- "Your pieces": saved pieces and this browser's orders ------------------------------- */
+.saved-link { position: relative; }
+.saved-count { display: inline-block; min-width: 1.3rem; padding: 0 .35rem; margin-left: .2rem; border-radius: 1rem;
+  background: var(--clay); color: var(--paper); font-size: .75rem; line-height: 1.3rem; text-align: center; }
+.buy-row { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.buy-row .status { margin: 0; }
+.save-toggle { display: inline-flex; align-items: center; gap: .45rem; background: transparent; color: var(--ink);
+  border: 1px solid var(--line); border-radius: var(--radius); padding: .7rem 1rem; font: inherit; cursor: pointer;
+  transition: border-color .2s, background .2s; }
+.save-toggle:hover { border-color: var(--ink); }
+.save-heart::before { content: "\2661"; font-size: 1.15rem; line-height: 1; color: var(--clay); }
+.save-toggle[aria-pressed="true"] { border-color: var(--clay); }
+.save-toggle[aria-pressed="true"] .save-heart::before { content: "\2665"; }
+.save-toggle.is-popping .save-heart { display: inline-block; animation: heart-pop .42s var(--ease); }
+@keyframes heart-pop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+
+.profile-lead { margin-bottom: 1.5rem; }
+.profile-tabs { display: flex; gap: .5rem; border-bottom: 1px solid var(--line); margin-bottom: 1.5rem; }
+.profile-tabs a { padding: .6rem .9rem; text-decoration: none; color: var(--ink); border-bottom: 2px solid transparent;
+  margin-bottom: -1px; transition: border-color .25s var(--ease); }
+.profile-tabs a:hover, .profile-tabs a:focus-visible { border-bottom-color: var(--clay); }
+.tab-count { color: var(--moss); font-size: .85rem; margin-left: .2rem; }
+.profile-cart { background: var(--linen); padding: .9rem 1.1rem; display: flex; align-items: center; gap: 1rem;
+  border-radius: var(--radius); animation: rise .5s var(--ease) both; }
+.profile-cart .button { margin-left: .75rem; }
+.profile-section { margin: 2rem 0 3rem; scroll-margin-top: 1.5rem; }
+.profile-section-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.profile-section-head h2 { margin: 0; }
+.profile-hint { color: var(--moss); margin: .4rem 0 1.2rem; }
+
+.saved-grid { display: grid; gap: .9rem; }
+.saved-card { position: relative; display: grid; grid-template-columns: 88px 1fr; gap: 1rem; align-items: center;
+  padding: .9rem 2.6rem .9rem .9rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper);
+  max-height: 40rem; transition: box-shadow .3s var(--ease), transform .3s var(--ease), opacity .3s var(--ease),
+  max-height .35s var(--ease), padding .35s var(--ease), margin .35s var(--ease); }
+.saved-card:hover { box-shadow: 0 8px 24px rgba(51, 59, 48, .08); transform: translateY(-2px); }
+.saved-card.is-entering { animation: rise .55s var(--ease) calc(var(--i, 0) * 70ms) both; }
+.saved-card.is-leaving { opacity: 0; transform: translateX(24px); max-height: 0; padding-top: 0; padding-bottom: 0;
+  margin-bottom: -.9rem; overflow: hidden; }
+.saved-card.is-reserved, .saved-card.is-sold { background: var(--linen); }
+.saved-card.is-sold .saved-art { filter: grayscale(1); opacity: .6; }
+.saved-art { aspect-ratio: 1; display: flex; align-items: flex-end; padding: .4rem; background: var(--linen);
+  border-radius: var(--radius); text-decoration: none; color: var(--moss); font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; }
+.saved-body h3 { margin: 0 0 .25rem; font-size: 1.05rem; }
+.saved-body h3 a { color: inherit; text-decoration: none; }
+.saved-body h3 a:hover { text-decoration: underline; }
+.saved-meta { display: flex; gap: .8rem; align-items: baseline; margin: 0 0 .6rem; }
+.saved-status { margin: 0; color: var(--moss); font-size: .9rem; }
+.saved-status.is-yours { color: var(--ink); }
+.saved-card.is-yours { border-color: var(--moss); }
+.saved-remove { position: absolute; top: .5rem; right: .5rem; width: 2rem; height: 2rem; border: 0; border-radius: 50%;
+  background: transparent; color: var(--moss); font-size: 1.2rem; cursor: pointer; transition: background .2s; }
+.saved-remove:hover, .saved-remove:focus-visible { background: var(--linen); color: var(--ink); }
+
+.order-list { list-style: none; padding: 0; margin: 1rem 0 0; display: grid; gap: .9rem; }
+.order-card { border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; }
+.order-card-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.order-card-id { font-weight: 600; color: var(--ink); }
+.chip { font-size: .78rem; padding: .2rem .6rem; border-radius: 1rem; background: var(--linen); color: var(--ink); white-space: nowrap; }
+.chip-awaiting_payment { background: var(--clay); color: var(--paper); }
+.chip-paid, .chip-fulfilled { background: var(--moss); color: var(--paper); }
+.order-card-meta { margin: .4rem 0; color: var(--moss); }
+.order-card-lines { margin: 0 0 .8rem; padding-left: 1.1rem; }
+.order-card-next { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; margin: 0; }
+
+@media (max-width: 520px) {
+  .saved-card { grid-template-columns: 64px 1fr; }
+  .profile-cart { flex-direction: column; align-items: flex-start; }
+  .profile-cart .button { margin: .5rem 0 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .saved-card.is-entering, .profile-cart, .save-toggle.is-popping .save-heart { animation: none; }
+  .saved-card:hover { transform: none; }
 }
