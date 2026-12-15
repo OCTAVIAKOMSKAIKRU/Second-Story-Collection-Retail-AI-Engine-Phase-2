@@ -1,6 +1,13 @@
 # Accounts and data keys: design for approval
 
-Status: **DRAFT, 2026-12-15. Nothing in this document is built.** It needs the decisions in section 9 before any code.
+Status: **2026-12-15. Steps A and B are built, off by default (`ACCOUNTS_ENABLED`).** Decision 1 is answered: email link.
+Decisions 2 to 5 are still open, and step E (real shoppers) waits for them. Testing and threats: `docs/security/SECURITY_TESTING.md`.
+
+**Where the build differs from this design, and why:**
+- Claims live in a new `account_orders` table. The `orders` table is not altered (no `account_id` column), so no existing row or column changes.
+- `sign_in_links.email` holds the address only until the link is used or expires: it's needed to create the account.
+- Sign-in sets a separate account cookie (`ss_acc`, only its hash stored) and leaves the shop session alone. Rotating the shop session would have cost the placing browser its payment option. Fixation is still prevented: the account cookie is always new.
+- No `saved_items` table yet: that's step C.
 
 ## 1. What we're deciding
 Shoppers can browse, save, buy and see their orders today **without an account**, on one browser ("Your pieces"). Accounts add three things:
@@ -131,7 +138,7 @@ Follows `docs/privacy/PRIVACY_STANDARD.md`:
   - 32 random bytes; only the hash is stored; single use; valid 15 minutes;
   - at most 3 requests per email per hour;
   - the same reply whether or not the email exists, so no one can test which emails have accounts.
-- **Sessions:** new session id at sign-in; cookie stays httponly + SameSite=Lax (+ Secure in production); "sign out everywhere" revokes every linked session.
+- **Sessions:** a new account cookie at sign-in (never one the browser brought); httponly + SameSite=Lax (+ Secure on https); "sign out everywhere" revokes every linked browser.
 - **Requests:** the existing same-origin checks on POST; no account data in URLs.
 - **Logs and events:** `account_id` never appears in the event log, only `account_key`; emails never appear (the `scrub()` rules apply).
 - **POPIA:**
@@ -144,8 +151,8 @@ Follows `docs/privacy/PRIVACY_STANDARD.md`:
 ## 8. Rollout, each step with its proof
 | Step | Builds | Proven by |
 |---|---|---|
-| A | Tables, account-key derivation, claim rules, behind `ACCOUNTS_ENABLED=0` (off by default) | Tests: claim rules (including "typed someone else's email"), link expiry and single use, session rotation |
-| B | "Keep your pieces" on the order page + email link + sign-in on Your pieces | Browser run: order → link → second browser signs in → sees the same orders and saved pieces |
+| A **(built)** | Tables, account-key derivation, claim rules, behind `ACCOUNTS_ENABLED=0` (off by default) | Tests: claim rules (including "typed someone else's email"), link expiry and single use, new account cookie: `tests/test_accounts.py` |
+| B **(built)** | "Keep your pieces" on the order page + email link + sign-in on Your pieces | Browser run: order → link → second browser signs in → sees the same orders (saved pieces wait for step C) |
 | C | Saved pieces sync (localStorage ↔ `saved_items`, merged on sign-in) | Test: merging keeps both lists and never drops a piece |
 | D | Account ledger check + BigQuery `account_key` | Daily reconciliation equals shop totals on synthetic data |
 | E | Turn on for real shoppers | Decisions below made; POPIA wording approved |
@@ -156,7 +163,7 @@ Conversion measures, each defined once (S10):
 - **saved → cart rate.**
 
 ## 9. Decisions needed
-1. **Sign-in method:** email link (recommended) or password.
+1. ~~**Sign-in method:** email link (recommended) or password.~~ **Answered: email link** (2026-12-15). Passkeys come later as an optional prompt after sign-in: `docs/security/SECURITY_TESTING.md` section 4.
 2. **"Ledger accounts":** is section 6 what you meant?
 3. **Retention period** for closed accounts' orders. Needs the right legal or accounting answer; I won't guess.
 4. **Who can see accounts on the staff side:** today the ops pages show no customer accounts. Should Kamo and you see a customer's order history?

@@ -5,7 +5,22 @@
 {% block main %}
 <section class="band narrow profile">
   <h1 class="page-title">Your pieces</h1>
+  {% if signed_in %}
+  <div class="account-bar">
+    <p class="lead profile-lead">Signed in as <strong>{{ signed_in.masked }}</strong>. Your orders follow you to any device you sign in on.</p>
+    <form method="post" action="/account/sign-out"><button class="button button-quiet" type="submit">Sign out</button></form>
+    <form method="post" action="/account/sign-out"><input type="hidden" name="everywhere" value="1"><button class="button button-quiet" type="submit">Sign out everywhere</button></form>
+  </div>
+  {% if unclaimed %}
+  <form class="payment-note" method="post" action="/account/claim">
+    <p>{{ unclaimed }} other order{{ 's were' if unclaimed != 1 else ' was' }} placed with your email on another device.</p>
+    <button class="button" type="submit">Add {{ 'them' if unclaimed != 1 else 'it' }} to your account</button>
+  </form>
+  {% endif %}
+  {% else %}
   <p class="lead profile-lead">What you've saved and ordered on this browser. No account or password: it stays on this device.</p>
+  {% if accounts_on %}<p class="account-offer"><a class="button button-quiet" href="/account/sign-in">Keep them on any device</a> No password: we email you a link.</p>{% endif %}
+  {% endif %}
 
   <nav class="profile-tabs" aria-label="On this page">
     <a href="#saved">Saved <span class="tab-count" data-saved-count-inline>0</span></a>
@@ -40,7 +55,9 @@
           {% for l in o.lines %}<li><a href="{{ url_for('item', item_id=l.item_id) }}">{{ l.title }}</a></li>{% endfor %}
         </ul>
         <p class="order-card-next">
-          {% if o.status == "awaiting_payment" and payment_providers %}
+          {% if o.status == "awaiting_payment" and payment_providers and o.order_id not in placed_here %}
+            Awaiting payment, from the browser that placed it. <a href="{{ url_for('order', order_id=o.order_id) }}">View order</a>
+          {% elif o.status == "awaiting_payment" and payment_providers %}
             <a class="button" href="{{ url_for('order', order_id=o.order_id) }}">Complete payment · R{{ "{:,}".format(o.total) }}</a>
           {% elif o.status == "awaiting_payment" %}
             Your pieces are held. Our team will contact you to arrange payment.
@@ -59,7 +76,7 @@
       {% endfor %}
     </ol>
     {% else %}
-    <p class="empty">No orders from this browser yet. If you ordered on another device, open your order link there.
+    <p class="empty">No orders from this browser yet. If you ordered on another device, open your order link there{% if accounts_on and not signed_in %}, or sign in{% endif %}.
       <a href="{{ url_for('shop') }}">Browse the collection</a></p>
     {% endif %}
   </section>

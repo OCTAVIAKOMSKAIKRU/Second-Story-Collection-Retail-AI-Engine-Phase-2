@@ -43,6 +43,13 @@ python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirement
 PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
 ```
 
+**Shopper sign-in (off by default).** It uses email links, with no passwords. To try it locally with the on-screen demo outbox, set these in `.env` or your shell:
+- `ACCOUNTS_ENABLED=1`
+- `ACCOUNTS_DEMO=1`
+- `PII_HASH_KEY`: a long random value, 32+ characters.
+
+Demo mode shows links to whoever asks, so it is for your own computer only. It refuses to start next to live payments. Real emails need Gmail sending and an https `PUBLIC_BASE_URL`. Design: `docs/accounts/ACCOUNTS_DESIGN.md`. Threats and tests: `docs/security/SECURITY_TESTING.md`.
+
 **Shareable local stack (Docker).** Anyone with Docker gets the same shop:
 
 ```bash
@@ -70,6 +77,7 @@ Data model, ledger rules and the BigQuery QA checks: `docs/data/ERD.md`.
 | Item photos: the team's own only, gated | `static/img/items/README.md` | S13 |
 | Fulfilment and returns: dispatch, delivery, collection, restock or write-off; backup before the tables are added | `scripts/fulfil.py`, `scripts/returns.py`, `docs/fulfilment/FULFILMENT.md` | S3, S6, S10 |
 | Weekly operations report: sales, stock age and sell-through, delivery mix, payment success, funnel; staff page `/ops/report`, Monday email | `store/reporting.py`, `scripts/ops_report.py` | S10 |
+| Shopper sign-in by email link: no passwords, claim rules, bot and abuse limits (off by default) | `store/accounts.py`, `docs/security/SECURITY_TESTING.md` | S6 |
 | Email alerts (Gmail): security, payment risk and data problems; staff setup page `/ops/alerts`; GitHub Actions on failure | `store/alerts.py`, `scripts/alerts_check.py`, `docs/alerts/ALERTS.md` | S4, S6 |
 
 **Not real yet:** the catalogue is synthetic sample data; payment is built for Ozow and Peach Payments but has
