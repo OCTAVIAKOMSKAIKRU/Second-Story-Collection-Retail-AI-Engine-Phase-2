@@ -187,3 +187,37 @@ input[aria-invalid="true"] { border-color: #8a2f1d; }
   nav { gap: 1rem; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---- staff: alerts onboarding. Step pills as in Second Story Homes and Finance: numbered, ✓ when done ---- */
+.steps { list-style: none; display: flex; flex-wrap: wrap; gap: .5rem; padding: 0; margin: 1.5rem 0 .75rem; }
+.step a { display: inline-flex; align-items: center; gap: .45rem; padding: .4rem .9rem .4rem .45rem; border: 1px solid var(--line); border-radius: 999px; text-decoration: none; font-size: .92rem; background: #fff; }
+.step-n { display: inline-grid; place-items: center; width: 1.55rem; height: 1.55rem; border-radius: 50%; background: var(--linen); font-size: .8rem; font-weight: 600; }
+.step.is-done .step-n { background: var(--sage-2); font-size: 0; }
+.step.is-done .step-n::before { content: "\2713"; font-size: .85rem; }
+.step.is-current a { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+.step.is-current .step-n { background: var(--paper); color: var(--ink); }
+.journey { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap; border-left: 3px solid var(--olive); background: var(--linen); padding: .6rem 1rem; margin-bottom: 1.5rem; }
+.journey span { font-size: .78rem; letter-spacing: .14em; text-transform: uppercase; color: var(--moss); }
+.journey p { margin: 0; }
+.toast { padding: .75rem 1rem; border-left: 3px solid; margin: 0 0 1.5rem; }
+.toast-ok { border-color: var(--moss); background: var(--sage-1); }
+.toast-warn { border-color: var(--clay); background: var(--linen); }
+.ops-step { border-top: 1px solid var(--line); padding: 1.75rem 0; scroll-margin-top: 1rem; }
+.ops-kicker { font-size: .78rem; letter-spacing: .18em; text-transform: uppercase; color: var(--moss); margin: 0 0 .35rem; }
+.ops-step h2 { font-size: clamp(1.5rem, 3vw, 2rem); }
+.ops-step h2 em { font-style: italic; font-weight: 300; }
+.ops-cat { font-size: 1rem; margin: 1.25rem 0 .4rem; }
+.ops-list, .rules { list-style: none; padding: 0; margin: .5rem 0 1rem; }
+.ops-list li { padding: .3rem 0; }
+.rules li { border-bottom: 1px solid var(--line); padding: .5rem 0; }
+.rules summary { cursor: pointer; }
+.rules p { margin: .5rem 0 0 4.6rem; font-size: .92rem; }
+.badge { display: inline-block; min-width: 4rem; text-align: center; font-size: .7rem; letter-spacing: .1em; text-transform: uppercase; padding: .1rem .4rem; margin-right: .5rem; border: 1px solid; }
+.badge-urgent { color: var(--clay); }
+.badge-digest { color: var(--moss); }
+.ops-how li { margin-bottom: .6rem; }
+.code { background: var(--ink); color: var(--linen); padding: .8rem 1rem; overflow-x: auto; font: .82rem/1.5 ui-monospace, Consolas, monospace; white-space: pre; }
+code { font: .88em ui-monospace, Consolas, monospace; background: var(--linen); padding: 0 .25rem; }
+.note { background: var(--linen); padding: .75rem 1rem; font-size: .92rem; }
+.empty-state { color: var(--moss); font-style: italic; }
+.ops .lines th { text-align: left; font-size: .82rem; border-bottom: 1px solid var(--line); padding: .4rem 0; }

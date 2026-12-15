@@ -13,7 +13,8 @@ What it runs, and what a PASS means:
                   and a refund needs a second person's approval before it is sent
   6 event log     the events report on the smoke run balances and finds no personal data
   7 payments env  which providers your environment would switch on; secrets are never printed
-  8 repo hygiene  untracked .env, no large binaries added, the legacy files are reported
+  8 alerts env    whether email alerts are set up (recipients, sender, app password); values never printed
+  9 repo hygiene  untracked .env, no large binaries added, the legacy files are reported
 Everything is written to a temporary folder that is deleted afterwards, except one summary line
 appended to data/runs/validate_runs.jsonl (ignored by git). Exit code 1 if any check FAILS.
 """
@@ -79,8 +80,10 @@ def tests():
 
 def make_app(tmp, providers):
     from app import create_app
+    from store.alerts import AlertConfig, Notifier
     app = create_app(store_db=os.path.join(tmp, "store.db"), events_dir=os.path.join(tmp, "events"),
-                     whatsapp_number="", payment_providers=providers)
+                     whatsapp_number="", payment_providers=providers,
+                     alert_notifier=Notifier(AlertConfig(), os.path.join(tmp, "alerts")))  # never emails
     app.config["TESTING"] = True
     return app
 
@@ -171,6 +174,19 @@ def payments_env():
     return "PASS", "; ".join(parts) + " (values not shown)"
 
 
+@check("alerts env")
+def alerts_env():
+    from store.alerts import AlertConfig
+    st = AlertConfig.from_env().status()
+    if st["invalid_recipients"]:
+        return "FAIL", f"ALERT_TO has {st['invalid_recipients']} address(es) that aren't valid"
+    if not st["ready"]:
+        missing = [n for n, ok in (("ALERT_TO", st["recipients"]), ("ALERT_SMTP_USER", st["sender"]),
+                                   ("ALERT_SMTP_PASSWORD", st["password_set"])) if not ok]
+        return "WARN", f"email alerts not set up ({', '.join(missing)} unset): see docs/alerts/ALERTS.md"
+    return "PASS", f"{len(st['recipients'])} recipient(s), sender {st['sender']} (password not shown)"
+
+
 @check("repo hygiene")
 def repo_hygiene():
     def git(*args):
@@ -212,6 +228,7 @@ def main(argv=None):
         checkout(tmp)
         event_log(tmp)
     payments_env()
+    alerts_env()
     repo_hygiene()
     if args.legacy:
         legacy_model()

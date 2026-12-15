@@ -37,7 +37,7 @@ Brand, type and palette follow Kamo's Figma files.
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 .venv/bin/python app.py            # http://127.0.0.1:5000
-.venv/bin/python -m pytest -q      # 108 tests
+.venv/bin/python -m pytest -q      # 138 tests
 .venv/bin/python scripts/events_report.py   # validate, balance and reconcile the event log
 .venv/bin/python scripts/validate_local.py  # one-command check of the whole build (Windows: .venv\Scripts\python)
 PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
@@ -54,6 +54,7 @@ PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simu
 | Payments: Ozow (Pay by bank) and Peach Payments (card); paid only on the provider API's confirmation | `store/payments.py`, `docs/payments/PAYMENTS.md` | S2, S7, S12 |
 | Refunds: operator tool, two-person approval, never more than was paid | `scripts/refund.py`, `store/refunds.py` | S3, S7, S12 |
 | Item photos: the team's own only, gated | `static/img/items/README.md` | S13 |
+| Email alerts (Gmail): security, payment risk and data problems; staff setup page `/ops/alerts`; GitHub Actions on failure | `store/alerts.py`, `scripts/alerts_check.py`, `docs/alerts/ALERTS.md` | S4, S6 |
 
 **Not real yet:** the catalogue is synthetic sample data; payment is built for Ozow and Peach Payments but has
 not been run against either sandbox (no merchant account yet; see `docs/payments/PAYMENTS.md`); delivery, grading and warranty facts are drafts awaiting owner confirmation; the returns policy
