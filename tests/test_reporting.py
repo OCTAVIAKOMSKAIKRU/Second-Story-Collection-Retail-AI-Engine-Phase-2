@@ -21,10 +21,14 @@ START, END = reporting.week_bounds(date(2026, 12, 9))
 
 
 def _order(orders, customer, items, delivery, created, paid_at=None, provider="demo"):
-    placed = orders.place(items, delivery, customer["name"], customer["email"], customer["phone"], True)
+    retired = delivery not in orders.store.delivery_offered  # an older order with a retired option (woodstock)
+    placed = orders.place(items, "cpt_drop" if retired else delivery, customer["name"], customer["email"],
+                          customer["phone"], True)
     oid = placed["order_id"]
     with sqlite3.connect(orders.db_path) as db:
         db.execute("UPDATE orders SET created_at = ? WHERE order_id = ?", (created, oid))
+        if retired:
+            db.execute("UPDATE orders SET delivery_id = ? WHERE order_id = ?", (delivery, oid))
     if paid_at:
         pid = orders.add_payment(oid, provider, f"ref-{oid}", placed["total"] * 100)
         assert orders.settle(pid, "paid") == "paid"
@@ -44,14 +48,14 @@ def week(app, customer):
     """Builds the week. Expected figures:
     A  SSC-0005 R950 + SSC-0010 R260, PAXI R60, paid Tue 8 Dec        -> R1,270
     B  SSC-0003 R220, Courier Guy R120, paid Thu 10 Dec, R100 refunded -> R340
-    C  SSC-0001 placed Wed 9 Dec, unpaid (reserves the chair); an Ozow attempt failed
+    C  SSC-0001 Cape Town hand delivery, placed Wed 9 Dec, unpaid (reserves the chair); an Ozow attempt failed
     A further R50 refund on B is only requested, and an event just after Sunday midnight is the next week's.
-    D  SSC-0002 R280, Woodstock R0, paid Wed 2 Dec (the week before)
+    D  SSC-0002 R280, Woodstock collection R0 (retired option, an older order), paid Wed 2 Dec (the week before)
     """
     orders = app.config["ORDERS"]
     a = _order(orders, customer, ["SSC-0005", "SSC-0010"], "paxi", "2026-12-08T09:00:00Z", "2026-12-08T10:00:00Z")
     b = _order(orders, customer, ["SSC-0003"], "courier_guy", "2026-12-10T11:00:00Z", "2026-12-10T12:00:00Z")
-    c = _order(orders, customer, ["SSC-0001"], "woodstock", "2026-12-09T08:00:00Z")
+    c = _order(orders, customer, ["SSC-0001"], "cpt_drop", "2026-12-09T08:00:00Z")
     _order(orders, customer, ["SSC-0002"], "woodstock", "2026-12-02T08:00:00Z", "2026-12-02T09:00:00Z")
     failed = orders.add_payment(c, "ozow", "ref-c", 65000)
     orders.settle(failed, "failed")
@@ -135,7 +139,7 @@ def test_old_stock_is_flagged_for_a_price_review(app, week):
 def test_delivery_mix_and_payment_success(app, week):
     r = build(app, week)
     mix = {d["id"]: d["orders"] for d in r["delivery"]}
-    assert mix == {"paxi": 1, "postnet": 0, "courier_guy": 1, "woodstock": 0}
+    assert mix == {"paxi": 1, "postnet": 0, "courier_guy": 1, "cpt_drop": 0}  # retired woodstock: no orders this week
     pay = {p["provider"]: p for p in r["payments"]}
     assert (pay["demo"]["paid"], pay["demo"]["success_rate"]) == (2, 1.0)
     assert (pay["ozow"]["failed"], pay["ozow"]["success_rate"]) == (1, 0.0)

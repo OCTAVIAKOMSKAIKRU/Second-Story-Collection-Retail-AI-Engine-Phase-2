@@ -121,11 +121,28 @@ def test_dispatch_refusals(orders, customer):
 
 
 def test_woodstock_collection_is_recorded_as_collected(orders, customer):
-    oid = paid_order(orders, customer, delivery="woodstock")
+    # Woodstock collection is retired (2026-12-16) but orders placed with it must still be closed properly.
+    oid = paid_order(orders, customer, delivery="cpt_drop")
+    with sqlite3.connect(orders.db_path) as db:
+        db.execute("UPDATE orders SET delivery_id = 'woodstock' WHERE order_id = ?", (oid,))
     with pytest.raises(OrderError, match="collected"):
         orders.dispatch(oid, "Kamo", "whatsapp")
     f = orders.dispatch(oid, "Thabang", None, collected=True)
     assert (f["status"], f["address_arranged"], f["promised_days"]) == ("delivered", "collection", None)
+
+
+def test_cape_town_hand_delivery_is_sent_then_delivered_within_its_promise(orders, customer):
+    oid = paid_order(orders, customer, delivery="cpt_drop")
+    with pytest.raises(OrderError, match="use 'dispatch'"):
+        orders.dispatch(oid, "Kamo", None, collected=True)
+    f = orders.dispatch(oid, "Kamo", "whatsapp")
+    assert (f["status"], f["promised_days"]) == ("dispatched", 7)
+
+
+def test_a_retired_option_cant_be_chosen_for_a_new_order(orders, customer):
+    with pytest.raises(OrderError, match="delivery option"):
+        orders.place(["SSC-0005"], "woodstock", customer["name"], customer["email"], customer["phone"], True)
+    assert orders.quote(["SSC-0005"], "woodstock")["delivery_id"] is None
 
 
 def test_failed_delivery_needs_a_note(orders, customer):
@@ -194,10 +211,11 @@ def test_return_refusals(orders, customer):
 
 
 def test_returns_window_is_30_days_from_delivery(orders, customer, capsys):
-    oid = paid_order(orders, customer, ["SSC-0005", "SSC-0010", "SSC-0003"])
+    oid = paid_order(orders, customer, ["SSC-0005", "SSC-0010", "SSC-0003", "SSC-0001"])
     orders.open_return(oid, "SSC-0003", "damaged_in_transit", "Kamo")     # not delivered yet: window not started
     fulfil.main(["dispatch", oid, "--by", "Kamo", "--arranged", "whatsapp"], book=orders, events=None)
     fulfil.main(["delivered", oid, "--by", "Kamo"], book=orders, events=None)
+    assert orders.open_return(oid, "SSC-0001", "changed_mind", "Kamo")["note"] is None   # inside the window
     with sqlite3.connect(orders.db_path) as db:
         db.execute("UPDATE fulfilments SET delivered_at = ? WHERE order_id = ?", (ago(days=31), oid))
     with pytest.raises(OrderError, match="within 30 days"):
@@ -207,13 +225,7 @@ def test_returns_window_is_30_days_from_delivery(orders, customer, capsys):
     assert "within 30 days" in capsys.readouterr().err
     late = orders.open_return(oid, "SSC-0005", "changed_mind", "Kamo", note="box kept", late_reason="travelling")
     assert late["note"] == "LATE (31 days): travelling | box kept"
-    assert orders.open_return(oid, "SSC-0010", "faulty", "Kamo")["status"] == "requested"  # warranty, no window
-    with sqlite3.connect(orders.db_path) as db:
-        db.execute("UPDATE fulfilments SET delivered_at = ? WHERE order_id = ?", (ago(days=29), oid))
-    other = paid_order(orders, customer, ["SSC-0001"])
-    fulfil.main(["dispatch", other, "--by", "Kamo", "--arranged", "whatsapp"], book=orders, events=None)
-    fulfil.main(["delivered", other, "--by", "Kamo"], book=orders, events=None)
-    assert orders.open_return(other, "SSC-0001", "changed_mind", "Kamo")["note"] is None   # inside the window
+    assert orders.open_return(oid, "SSC-0010", "faulty", "Kamo")["status"] == "requested"  # 6 months, not 30 days
 
 
 def test_returns_needing_attention(orders, customer):

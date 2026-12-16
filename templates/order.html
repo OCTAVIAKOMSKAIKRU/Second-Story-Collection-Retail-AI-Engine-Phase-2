@@ -34,7 +34,7 @@
   {% endif %}
   {% if fulfilment %}
   <p class="payment-note" data-fulfilment>
-    {% if fulfilment.address_arranged == "collection" %}<strong>Handed over</strong> at our Cape Town meet-up on {{ fulfilment.delivered_at[:10] }}.
+    {% if fulfilment.address_arranged == "collection" %}<strong>Collected</strong> in Woodstock on {{ fulfilment.delivered_at[:10] }}.
     {% elif fulfilment.status == "delivered" %}<strong>Delivered</strong> on {{ fulfilment.delivered_at[:10] }} via {{ delivery.label }}.
     {% elif fulfilment.status == "failed" %}<strong>Delivery didn't go through.</strong> Our team will contact you.
     {% else %}<strong>Sent</strong> on {{ fulfilment.dispatched_at[:10] }} via {{ delivery.label }}.{% endif %}
@@ -49,9 +49,12 @@
       {% set wa_title, wa_text, wa_label = "Your parcel is on its way", "Questions about the delivery? Message us with your order already filled in.", "Ask about my parcel" %}
     {% elif fulfilment %}
       {% set wa = none %}
+    {% elif order.delivery_id == "cpt_drop" %}
+      {% set wa = whatsapp("Hi Second Story! For " ~ ref ~ " (Cape Town hand delivery): my suburb is  and days that suit me are ") %}
+      {% set wa_title, wa_text, wa_label = "Next: pick a delivery day", "Tell us your suburb and the days that suit you; we'll confirm a 2-hour window. Your order number is already in the message.", "Arrange delivery on WhatsApp" %}
     {% elif order.delivery_id == "woodstock" %}
-      {% set wa = whatsapp("Hi Second Story! I'd like to meet up in Cape Town for " ~ ref ~ ". Areas and times that suit me: ") %}
-      {% set wa_title, wa_text, wa_label = "Next: arrange your free meet-up", "Tell us an area and a time that suit you; we'll agree a safe, public spot. Your order number is already in the message.", "Arrange the meet-up on WhatsApp" %}
+      {% set wa = whatsapp("Hi Second Story! I'd like to collect " ~ ref ~ " in Woodstock. Times that suit me: ") %}
+      {% set wa_title, wa_text, wa_label = "Next: pick a collection time", "Send us a time that suits you. Your order number is already in the message.", "Arrange collection on WhatsApp" %}
     {% else %}
       {% set wa = whatsapp("Hi Second Story! My delivery details for " ~ ref ~ " (" ~ delivery.label ~ "): ") %}
       {% set wa_title, wa_text, wa_label = "Next: send your delivery details",

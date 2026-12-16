@@ -27,6 +27,23 @@
     return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(data), credentials: "same-origin" })
       .then(function (r) { return r.json().then(function (j) { return { ok: r.ok, status: r.status, body: j }; }); });
   }
+  // ---- sign-in link: the token arrives after "#", so it never reaches a server log ------------
+  (function () {
+    var input = document.querySelector("[data-link-token]");
+    if (!input || input.value) return;  // not the confirm page, or an older "?t=" link
+    var m = /[#&]t=([A-Za-z0-9_-]{20,100})/.exec(window.location.hash);
+    if (m) {
+      input.value = m[1];
+      // Drop the token from the address bar and history, so it can't be bookmarked or shared by accident.
+      try { history.replaceState(null, "", window.location.pathname); } catch (e) { /* old browser: fine */ }
+    } else {
+      var missing = document.querySelector("[data-link-missing]");
+      var form = document.querySelector("[data-link-form]");
+      if (missing) missing.hidden = false;
+      if (form) form.hidden = true;
+    }
+  })();
+
   function track(type, itemId) { post("/api/events", { event_type: type, frame: frame, item_id: itemId || null }).catch(function () {}); }
 
   // ---- cart storage -----------------------------------------------------------------------

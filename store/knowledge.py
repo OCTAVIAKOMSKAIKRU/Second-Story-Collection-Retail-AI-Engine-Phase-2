@@ -32,12 +32,12 @@ ITEM_MIN_SCORE = 0.13   # an item match must be at least this strong to be sugge
 MAX_ITEMS = 3
 ITEM_STRONG = 0.25      # an item match this strong means the question is about that piece, not a browse
 # Condition words shoppers use that the grading fact's keywords don't cover ("does it work?", "is it new?").
-CONDITION_EXTRA = ("work working works tested test new old function functional condition wear worn stain "
-                   "defect defects flaw flaws scuff scuffs scuffed crack cracked chip chipped tear torn fade faded")
-# "broken" is left out on purpose: it is a warranty word ("what if it's broken after I buy?").
-# Age words don't make a condition question on their own: listings don't record age ("how old is it?").
-AGE_WORDS = {"old", "new"}
-# "wear" is a condition word only as a noun: "any wear", "wear and tear", not "what can I wear with this".
+CONDITION_EXTRA = ("work working works tested test new old function functional condition wear worn stain flaw "
+                   "defect fault chip crack tear hole clean smell fade scuff mark pilling broken")
+NEW_QUESTION = re.compile(r"\b(brand[- ]new|new|unused|never used)\b", re.I)
+# "How old is it?" is about age, which listings don't record: "old" alone doesn't make a condition question.
+AGE_WORDS = {"old"}
+# "wear" is condition only as a noun ("any wear", "wear and tear"); "what can I wear with this" is styling.
 WEAR_NOUN = re.compile(r"\b(any|some|much|little|no|got|signs? of)\s+wear\b|\bwear and tear\b", re.I)
 
 # Phase 2 intent tags mapped to the fact that now answers them. Their training patterns are
@@ -167,6 +167,17 @@ class Assistant:
         reply, sources, items = found
         return self._result(reply, sources, confidence, items=[self._item_summary(i) for i in items])
 
+    def _condition_reply(self, item, message, lead):
+        """The piece's own condition notes first, then its grade. Answers "is it new?" directly."""
+        g = self.store.grades[item["grade"]]
+        opening = "No, it's pre-loved. " if NEW_QUESTION.search(message) else ""
+        meaning = g["meaning"][:1].lower() + g["meaning"][1:]
+        reply = (f"{opening}{lead} {item['title']} is Grade {item['grade']} ({g['label']}). "
+                 f"What we noted on this piece: {item['condition_notes']} Grade {item['grade']} means {meaning}")
+        if item["category"] == "Appliances":
+            reply += " It's tested before listing and carries our 6-month technical warranty."
+        return reply
+
     def _named_item(self, message, top_item):
         """The catalogue piece the question names, if any: a good match that shares a word with its title."""
         item_id, score = top_item
@@ -175,12 +186,6 @@ class Assistant:
             if set(tokens(item["title"] + " " + item.get("tags", ""))) & set(tokens(message)):
                 return item, score
         return None, 0.0
-
-    def _condition_reply(self, product, confidence):
-        g = self.store.grades[product["grade"]]
-        reply = (f"This {product['title']} is Grade {product['grade']} ({g['label']}): "
-                 f"{product['condition_notes']} {g['meaning']}")
-        return self._result(reply, [f"item:{product['id']}", "fact:grading"], confidence)
 
     def answer(self, message, frame="01_Home", product_id=None, product_meta=None, shown_question=None, session=None):
         """shown_question: the shopper's own words when `message` is a translation of them; a
@@ -204,23 +209,27 @@ class Assistant:
         other_named = named if (named and (product is None or named["id"] != product["id"])) else None
         target = other_named or product  # what "is it in stock?" is about
         policy = bool(POLICY.search(message)) and other_named is None  # "is collection available?"
-        # A condition question on a product page is about that piece: "has it got any wear" is not a
-        # request to browse clothing, and "any defects?" needs no document match to be about this item.
-        condition_words = (self.condition_terms & set(tokens(message))) - AGE_WORDS
-        if not WEAR_NOUN.search(message):
-            condition_words -= set(tokens("wear"))
-        condition_here = product is not None and other_named is None and bool(condition_words)
         found = (self.tools.order_status(message, session)
                  or (None if policy else self.tools.stock(message, target))
                  or (None if (other_named or policy) else self.tools.item_field(message, product))
                  or self.tools.delivery_place(message, self.facts)
-                 or (None if condition_here else self.tools.browse(message, strong_item_match=named_score >= ITEM_STRONG)))
+                 # "has it got any wear" on a product page is about this piece, not a clothing browse.
+                 or (None if (product is not None and other_named is None and WEAR_NOUN.search(message))
+                     else self.tools.browse(message, strong_item_match=named_score >= ITEM_STRONG)))
         if found:
             return self._tool(found)
 
+        # On a product page, a question made mostly of condition words ("any flaws?", "is it clean?") is about
+        # this piece even when no listing shares its words. "Do you sell new phones?" is not: most of it isn't
+        # about condition.
+        words = tokens(message)
+        condition_terms = self.condition_terms - AGE_WORDS
+        mostly_condition = bool(words) and 2 * len(condition_terms & set(words)) > len(set(words))
+        if product is not None and other_named is None and mostly_condition:
+            return self._result(self._condition_reply(product, message, "This"),
+                                [f"item:{product['id']}", "fact:grading"], max(top_item[1], top_fact[1], ITEM_MIN_SCORE))
+
         if not hits:
-            if condition_here:
-                return self._condition_reply(product, MIN_SCORE)
             return self._handoff(0.0, shown_question or message, product)
         best_kind, best_id, best_score = hits[0]
         # On a product page, "it"/"this" means the page's item unless another piece is named.
@@ -232,19 +241,25 @@ class Assistant:
         # fact, "does the microwave have any marks?") or grading is the best hit overall ("is it
         # damaged?", which scores low against the long grading text but has no other reading here).
         grading_hit = top_fact[0] == "grading" and top_fact[1] >= MIN_SCORE
-        about_this_item = (product is not None and bool(self.condition_terms & set(tokens(message)))
+        about_this_item = (product is not None and bool(condition_terms & set(tokens(message)))
                            and (top_item[0] == product["id"] or (best_kind, best_id) == ("fact", "grading")
                                 or about_page_item))
         if (grading_hit and (product or product_meta)) or about_this_item:
             if product:
                 confidence = top_item[1] if top_item[0] == product["id"] else top_fact[1]
-                # Answered on the page rule, not a score: give it the threshold, never 0.
-                return self._condition_reply(product, max(confidence, top_fact[1], MIN_SCORE if condition_here else 0.0))
+                return self._result(self._condition_reply(product, message, "This"),
+                                    [f"item:{product['id']}", "fact:grading"], max(confidence, top_fact[1]))
             name, grade = product_meta.get("name"), product_meta.get("grade")
             g = self.store.grades.get(grade)
             if name and g:
                 reply = f"This {name} is Grade {grade} ({g['label']}). {g['meaning']}"
                 return self._result(reply, ["fact:grading"], top_fact[1])
+
+        # A condition question that names another piece ("is the chair scratched?" on the coat page) is
+        # answered about that piece, from its own listing.
+        if other_named and self.condition_terms & set(tokens(message)):
+            return self._result(self._condition_reply(other_named, message, "The"),
+                                [f"item:{other_named['id']}", "fact:grading"], max(named_score, top_fact[1]))
 
         if best_kind == "item" and item_hits and about_page_item and best_id != product["id"]:
             # A vague question on a product page matched some other listing: don't answer about the wrong piece.

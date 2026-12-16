@@ -110,7 +110,7 @@ def ozow_shop(tmp_path):
     return app, app.test_client(), fake
 
 
-def place(client, customer, items=("SSC-0001",), delivery="woodstock"):
+def place(client, customer, items=("SSC-0001",), delivery="cpt_drop"):
     r = client.post("/api/orders", json={"items": list(items), "delivery_id": delivery, **customer})
     assert r.status_code == 200, r.get_json()
     return r.get_json()

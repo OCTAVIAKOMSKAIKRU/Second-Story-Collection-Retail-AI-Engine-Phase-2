@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Second Story Collective{% endblock %}</title>
-  <meta name="description" content="Pre-loved home pieces, clothing and appliances: graded honestly, every one a single item. Based in Cape Town, delivered nationwide.">
+  <meta name="description" content="Pre-loved home pieces, clothing and appliances: graded honestly, every one a single item. Cape Town.">
   <link rel="preload" href="{{ url_for('static', filename='fonts/raleway-latin.woff2') }}" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="{{ url_for('static', filename='css/site.css') }}">
   <script src="{{ url_for('static', filename='js/site.js') }}" defer></script>
@@ -39,7 +39,7 @@
       <p class="tagline">Every item has a story to tell.</p>
     </div>
     <div>
-      <p>Cape Town · delivered nationwide</p>
+      <p>Cape Town · free delivery in the metro</p>
       <p><a href="{{ url_for('policies') }}">Delivery, grading &amp; warranty</a></p>
       {% set wa = whatsapp("Hi Second Story! ") %}{% if wa %}<p><a href="{{ wa }}" target="_blank" rel="noopener" data-wa="footer">WhatsApp us</a></p>{% endif %}
     </div>
@@ -67,7 +67,7 @@
         {% if on_item %}
           {% set asks = ["Does it have any marks?", "What grade is it?", "How much is delivery?", "Is there a warranty?"] %}
         {% else %}
-          {% set asks = ["How do you grade pieces?", "What are the delivery options?", "Is there a free option?", "How do I pay?"] %}
+          {% set asks = ["How do you grade pieces?", "What are the delivery options?", "Do you deliver free in Cape Town?", "How do I pay?"] %}
         {% endif %}
         {% for q in asks %}<button type="button" class="assistant-chip" data-ask="{{ q }}">{{ q }}</button>{% endfor %}
         {% set wa = whatsapp("Hi Second Story! " ~ ("I'm looking at the " ~ item.title ~ " (" ~ item.id ~ "). " if on_item else "")) %}

@@ -84,6 +84,9 @@ with sources and 2 weak but safe. It never states something the facts file doesn
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
    separate task.
+   **16 Dec 2026: closed.** "any marks?", "is it damaged?", "any flaws?", "is it new?" and similar wordings now
+   answer with that piece's own notes and grade (`tests/test_assistant.py`); "do you deliver to Johannesburg?"
+   gets the national answer.
 3. Rand formatting: the cart shows "R1 430" (browser locale) and the order page "R1,550" (server).
    Pick one.
 
@@ -155,3 +158,75 @@ assistant behaves exactly as before.
 
 Re-run the check locally with the Phase 2 packages: `python scripts/phase2_eval.py` (exit code 1 on any wrong
 answer). Tests: 322 passed, 1 skipped.
+
+## 7. Phase 2 closed (16 December 2026)
+
+**Decision:** Phase 2 is complete. What follows belongs to Phase 3 and 4. Nothing below handles real
+customer data yet: every order, account and payment in tests and demos is synthetic.
+
+### Business facts set by the owner on 16 December
+
+| Fact | Now | Where it lives |
+|---|---|---|
+| Where we are | Cape Town, online only. No walk-in or collection point. Woodstock collection retired; old orders still show it. | `data/store_facts.json` (`facts-v2`), `retired_delivery_options` |
+| Free option | **Cape Town hand delivery**: free in the metro, within 7 days, day and 2-hour window agreed on WhatsApp | delivery option `cpt_drop` |
+| National | PAXI R60, Postnet R100, The Courier Guy R120 stay on. Delivery to Johannesburg and nationwide at scale is Phase 3/4. | same |
+| Returns | 30 days from receipt; the order number is the receipt. Free collection on the Cape Town run; elsewhere back by PAXI or Postnet. Faulty or not as described: 6 months. | fact `returns` (confirmed) |
+| WhatsApp | Owner's number, already in `contact.whatsapp`; `WHATSAPP_NUMBER` overrides it | `data/store_facts.json` |
+
+The returns and 6-month wording follow common South African practice. **An attorney should confirm the
+final wording before launch** (CPA s56 and ECTA s44 as described in published commentary; not checked
+against the statute text here).
+
+### Fixed in the close-out
+
+- Sign-in tokens no longer reach server logs (`docs/security/SECURITY_TESTING.md` §9).
+- Condition questions on product pages answer from the piece's own notes (§4 item 2).
+- Footer: the floating assistant button no longer covers the last footer line, and short pages keep the
+  footer at the bottom of the screen.
+- Footer: a page ending in a tinted band (home) meets the footer without a pale stripe.
+- Product-page condition answers: "has it got any wear" answers about the piece, not a clothing browse;
+  "how old is it" hands off (listings don't record age).
+- Returns: `scripts/returns.py open` enforces the 30 days from delivery; faulty or not as described is
+  exempt (6 months); a late return needs `--late "reason"`, recorded on the return.
+- Phase 2 bridge: handoffs say "our team" and link to the shop's WhatsApp from `store_facts.json`;
+  `basic_ecom.json` response records match the v2 facts.
+
+### What is verified, and what isn't
+
+| Area | Status |
+|---|---|
+| Shop, cart, checkout, demo payment, orders, fulfilment, returns flow | Tested (pytest), verified end to end in a browser on synthetic data |
+| Email-link sign-in, sessions, timeouts | Tested; verified end to end by the owner on their own machine (16 Dec) |
+| Assistant (retrieval + Phase 2 bridge) | Tested; held-out evaluation in `scripts/phase2_eval.py` |
+| Real email sending (Gmail), https domain | **Not done**: demo outbox only |
+| Live payments (Ozow / Peach) | **Not done**: sandbox and demo only |
+| Docker on the owner's Windows machine | **Broken locally** (WSL service). The venv route works. |
+| External security review, OWASP ZAP scan | **Not done** (`SECURITY_TESTING.md` §7) |
+
+### Before any real customer data (Phase 3 gate)
+
+1. **Operator agreements (POPIA s21)** with every service that processes customer data for us: Google
+   (Gmail, BigQuery), the payment provider, Botlhale if used. Not signed yet.
+2. Accountant's answer on record retention (SARS asks for 5 years; the Companies Act period is unverified).
+3. Attorney review of the returns, warranty and privacy wording.
+4. Gmail sending, an https domain, a ZAP scan and the external review.
+5. A **privacy notice page**: there is none yet. Who is responsible and how to reach them, what is collected
+   and why, shoppers' rights (access, correction, objection) and how to complain to the Information Regulator;
+   linked from the checkout consent box and the footer.
+6. An **Information Officer** named and registered with the Information Regulator.
+7. `PII_HASH_KEY` set in the real environment (secret store, never git).
+
+### Phase 3 and 4 plan (proposed, owner's direction 16 Dec)
+
+- **Phase 3: people and agents.** 50 test users first, then real users. Alongside them, build an agent
+  system that explores and attacks **our own site only**:
+  - agentic user discovery: agents shop the way people do, built from case studies of South African
+    shoppers (first-time online buyers, bargain hunters, gift buyers, returners);
+  - South African conditions: slow and dropping mobile data, load-shedding interruptions, low-end Android
+    phones, small screens, data-saver browsers;
+  - security agents: try sign-up bots, link replay, rate limits and checkout abuse against a test copy,
+    never the live shop or anyone else's site;
+  - each agent run leaves a report: where it got stuck, how long each step took, what broke.
+- **Phase 3/4: delivery beyond Cape Town.** Johannesburg, then nationwide at scale: courier accounts,
+  tracking, returns by courier, and a Johannesburg pickup or partner if the numbers justify it.

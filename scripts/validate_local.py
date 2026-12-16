@@ -118,11 +118,11 @@ def checkout(tmp):
     store = app.config["STORE"]
     item = next(i for i, v in store.items.items() if v["status"] == "available")
     who = {"name": "Synthetic Shopper", "email": "shopper@example.com", "phone": "0821234567", "consent": True}
-    r = shopper.post("/api/orders", json={"items": [item], "delivery_id": "woodstock", **who})
+    r = shopper.post("/api/orders", json={"items": [item], "delivery_id": "cpt_drop", **who})
     if r.status_code != 200:
         return "FAIL", f"order refused: {r.get_json()}"
     order_id = r.get_json()["order_id"]
-    if other.post("/api/orders", json={"items": [item], "delivery_id": "woodstock", **who}).status_code != 409:
+    if other.post("/api/orders", json={"items": [item], "delivery_id": "cpt_drop", **who}).status_code != 409:
         return "FAIL", "the same one-of-a-kind piece could be ordered twice"
     if other.post(f"/api/orders/{order_id}/pay", json={"provider": "demo"}).status_code != 404:
         return "FAIL", "a different browser could start payment for someone else's order"

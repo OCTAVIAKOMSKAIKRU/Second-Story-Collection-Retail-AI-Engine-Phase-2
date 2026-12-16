@@ -36,6 +36,12 @@ class Store:
 
     @property
     def delivery(self):
+        """Every option an order can carry, retired ones included: old orders must still display."""
+        return {d["id"]: d for d in self.facts["delivery_options"] + self.facts.get("retired_delivery_options", [])}
+
+    @property
+    def delivery_offered(self):
+        """The options a shopper can choose today (checkout, quotes, new orders)."""
         return {d["id"]: d for d in self.facts["delivery_options"]}
 
     def fact(self, fact_id):
@@ -103,7 +109,7 @@ def check_facts(facts):
     for f in facts.get("facts", []):
         if not f.get("answer") or not f.get("keywords"):
             problems.append(f"fact {f.get('id')}: needs answer and keywords")
-    for d in facts.get("delivery_options", []):
+    for d in facts.get("delivery_options", []) + facts.get("retired_delivery_options", []):
         if not isinstance(d.get("fee_zar"), int) or d["fee_zar"] < 0:
             problems.append(f"delivery {d.get('id')}: fee must be a whole number of rand, 0 or more")
     return problems
