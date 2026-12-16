@@ -1,0 +1,80 @@
+name: Shop alerts
+# Emails ALERT_TO when the shop's tests or the bot training fail on main, runs the nightly build check, and sends a test
+# email on demand. Needs three repository secrets: ALERT_TO, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD
+# (see docs/alerts/ALERTS.md). Live-data alerts (payments, event log) run where the shop runs, not here:
+# GitHub can't see the orders database or the event log.
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to run"
+        type: choice
+        options: [send-test-email, nightly-check]
+        default: send-test-email
+  schedule:
+    - cron: "17 3 * * *"  # 05:17 South African time, daily
+  workflow_run:
+    workflows: ["Shop tests", "Train and Deploy Second Story Bot"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shop-alerts-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  ALERT_TO: ${{ secrets.ALERT_TO }}
+  ALERT_SMTP_USER: ${{ secrets.ALERT_SMTP_USER }}
+  ALERT_SMTP_PASSWORD: ${{ secrets.ALERT_SMTP_PASSWORD }}
+
+jobs:
+  test-email:
+    if: github.event_name == 'workflow_dispatch' && inputs.action == 'send-test-email'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Send a test email to ALERT_TO
+        run: python scripts/alerts_check.py --test
+
+  checks-failed-on-main:
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Email the failure
+        env:
+          RUN_URL: ${{ github.event.workflow_run.html_url }}  # passed as data, never pasted into the script
+          WORKFLOW: ${{ github.event.workflow_run.name }}
+        run: python scripts/alerts_check.py --ci-failed "$RUN_URL" --what "$WORKFLOW"
+
+  nightly-check:
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.action == 'nightly-check')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt -r requirements-dev.txt
+      - name: Build check (data gates, tests, smoke, checkout, event log)
+        run: python scripts/validate_local.py
+      - name: Email the failure
+        if: failure()
+        env:
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: python scripts/alerts_check.py --ci-failed "$RUN_URL" --what "Nightly build check"

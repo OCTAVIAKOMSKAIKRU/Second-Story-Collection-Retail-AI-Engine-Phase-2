@@ -72,8 +72,12 @@ with sources and 2 weak but safe. It never states something the facts file doesn
 
 ## 4. Open items from this run
 
-1. ~~Phase 2 `main.py` fix (Finding 1)~~: done 16 December. ~~Phase 2 answers that contradict the
-   store facts~~: closed 16 December, see §5. Still open: `miniconda.exe` (89 MiB) in the repository.
+1. ~~Phase 2 `main.py` fix (Finding 1)~~: **15 Dec 2026:** the fix was applied (`tf.nest.is_nested`), and the
+   training workflow was moved to `actions/upload-artifact` v4 with pinned packages. Training now runs to
+   completion (4,000 steps, about 9 s, checked locally on the pinned versions). **16 Dec 2026:** loading
+   fails with a clear message if no replacement exists; the Phase 2 answers that contradicted the store
+   facts were closed (see §5); `miniconda.exe` (89 MiB) was removed from the repository (still in old
+   history, see §5).
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a

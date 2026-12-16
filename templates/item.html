@@ -24,12 +24,24 @@
       <dt>Reference</dt><dd>{{ item.id }} · one of a kind</dd>
     </dl>
 
+    <div class="buy-row">
     {% if item.availability == 'available' %}
     <button class="button" type="button" data-add-to-cart="{{ item.id }}">Add to cart</button>
-    <p class="added" data-added-note hidden>Added. <a href="{{ url_for('cart') }}">View cart</a></p>
     {% else %}
     <p class="status">This piece has been {{ 'reserved' if item.availability == 'reserved' else 'sold' }}.</p>
     {% endif %}
+    <button class="save-toggle" type="button" data-save-item="{{ item.id }}" aria-pressed="false">
+      <span class="save-heart" aria-hidden="true"></span><span data-save-label>Save</span></button>
+    </div>
+    {% if item.availability == 'available' %}<p class="added" data-added-note hidden>Added. <a href="{{ url_for('cart') }}">View cart</a></p>{% endif %}
+    {% if item.availability == 'available' %}
+      {% set wa = whatsapp("Hi Second Story! I'm interested in the " ~ item.title ~ " (" ~ item.id ~ ", R" ~ "{:,}".format(item.price_zar) ~ "). ") %}
+      {% set wa_label = "Ask about it on WhatsApp" %}
+    {% else %}
+      {% set wa = whatsapp("Hi Second Story! I missed the " ~ item.title ~ " (" ~ item.id ~ "). Please let me know if something similar comes in.") %}
+      {% set wa_label = "Tell me when something similar comes in" %}
+    {% endif %}
+    {% if wa %}<a class="wa-link" href="{{ wa }}" target="_blank" rel="noopener" data-wa="product">{{ wa_label }}</a>{% endif %}
 
     <div class="delivery-box">
       <h2>Delivery</h2>

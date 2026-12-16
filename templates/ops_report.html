@@ -1,0 +1,187 @@
+{% extends "base.html" %}
+{% block title %}Weekly report · Staff · Second Story Collective{% endblock %}
+{% block assistant %}{% endblock %}
+{% macro meter(part, whole, label) -%}
+  {%- set share = (part / whole * 100) if whole else 0 -%}
+  <svg class="meter" viewBox="0 0 100 8" preserveAspectRatio="none" role="img" aria-label="{{ label }}">
+    <rect class="meter-track" x="0" y="0" width="100" height="8" rx="4"/>
+    {% if share > 0 %}<rect class="meter-fill" x="0" y="0" width="{{ '%.2f' % share }}" height="8" rx="4"/>{% endif %}
+  </svg>
+{%- endmacro %}
+{% macro delta(value, fmt, up_is_good=True) -%}
+  {%- if value is none or value == 0 -%}<span class="kpi-delta">Same as the week before</span>
+  {%- else -%}
+  {%- set good = (value > 0) == up_is_good -%}
+  <span class="kpi-delta {{ 'is-good' if good else 'is-bad' }}">{{ '▲ +' if value > 0 else '▼ −' }}{{ fmt(value|abs) }} on the week before</span>
+  {%- endif -%}
+{%- endmacro %}
+{% block main %}
+{% set m, s, f = r.money, r.stock, r.funnel %}
+<section class="band ops report">
+  <p class="crumb">Staff · <a href="/ops/report">Weekly report</a> · <a href="/ops/alerts">Alerts</a></p>
+  <div class="report-head">
+    <div>
+      <h1 class="page-title">The week of <em>{{ r.week_start }}</em></h1>
+      <p class="lead">Monday {{ r.week_start }} to Sunday {{ r.week_end }}, South African time.
+        {% if not r.complete %}This week isn't over: numbers so far.{% endif %}</p>
+    </div>
+    <nav class="week-nav" aria-label="Choose a week">
+      <a href="/ops/report?week={{ prev_week }}">← Week before</a>
+      {% if next_week %}<a href="/ops/report?week={{ next_week }}">Week after →</a>{% endif %}
+    </nav>
+  </div>
+  {% if r.synthetic_catalogue %}
+  <p class="note">Sample data: the catalogue is synthetic, so these numbers describe the demo, not real trade.</p>
+  {% endif %}
+
+  <div class="kpis">
+    <article class="kpi">
+      <p class="kpi-label">Net takings</p>
+      <p class="kpi-value">{{ zar(m.net_takings_zar) }}</p>
+      {{ delta(r.change.net_takings_zar, zar) }}
+      <p class="kpi-sub">Sales {{ zar(m.item_sales_zar) }} + delivery {{ zar(m.delivery_fees_zar) }} − refunds {{ zar(m.refunds_zar) }}</p>
+    </article>
+    <article class="kpi">
+      <p class="kpi-label">Paid orders</p>
+      <p class="kpi-value">{{ m.orders_paid }}</p>
+      {{ delta(r.change.orders_paid, '{:g}'.format) }}
+      <p class="kpi-sub">Average {{ zar(m.average_order_zar) }} · {{ m.still_awaiting_payment }} placed, still unpaid</p>
+    </article>
+    <article class="kpi">
+      <p class="kpi-label">Sell-through</p>
+      <p class="kpi-value">{{ pct(s.sell_through) }}</p>
+      <span class="kpi-delta">{{ s.sold_in_week }} of {{ s.on_offer_at_week_start }} items on offer at the start</span>
+      <p class="kpi-sub">Median {{ s.median_days_to_sell_week if s.median_days_to_sell_week is not none else '–' }} days to sell</p>
+    </article>
+    <article class="kpi">
+      <p class="kpi-label">Conversion</p>
+      <p class="kpi-value">{{ pct(f.conversion) }}</p>
+      <span class="kpi-delta">{{ f.placed_an_order }} of {{ f.sessions }} sessions ordered</span>
+      <p class="kpi-sub">{{ f.abandoned_checkouts }} abandoned checkout(s)</p>
+    </article>
+  </div>
+
+  <article class="ops-step">
+    <p class="ops-kicker">What to act on</p>
+    {% if r.actions %}
+    <ul class="actions">{% for a in r.actions %}<li>{{ a }}</li>{% endfor %}</ul>
+    {% else %}
+    <p class="empty-state">Nothing stands out this week.</p>
+    {% endif %}
+  </article>
+
+  <div class="report-grid">
+    <article class="ops-step">
+      <p class="ops-kicker">Stock on offer now · by age</p>
+      <p class="small">{{ s.on_offer_now }} items, {{ zar(s.on_offer_value_zar) }} at list price · {{ s.reserved_now }} reserved by unpaid orders</p>
+      <ul class="meters">
+        {% for b in s.age_bands %}
+        <li><span class="meter-name">{{ b.band }}</span>{{ meter(b['items'], s.on_offer_now, b.band ~ ': ' ~ b['items'] ~ ' items') }}
+          <span class="meter-figure">{{ b['items'] }} · {{ zar(b.list_value_zar) }}</span></li>
+        {% endfor %}
+      </ul>
+      {% if s.price_review %}
+      <p class="small"><strong>On offer over 60 days:</strong>
+        {% for i in s.price_review %}{{ i.title }} ({{ i.days }} days, {{ zar(i.price_zar) }}){{ ", " if not loop.last }}{% endfor %}</p>
+      {% endif %}
+    </article>
+
+    <article class="ops-step">
+      <p class="ops-kicker">Delivery · paid orders</p>
+      <ul class="meters">
+        {% for d in r.delivery %}
+        <li><span class="meter-name">{{ d.label }}</span>{{ meter(d.orders, m.orders_paid, d.label ~ ': ' ~ d.orders ~ ' orders') }}
+          <span class="meter-figure">{{ d.orders }} · {{ zar(d.fees_zar) }}</span></li>
+        {% endfor %}
+      </ul>
+    </article>
+
+    {% set fu, rt = r.fulfilment, r.returns %}
+    <article class="ops-step">
+      <p class="ops-kicker">Fulfilment · sent and delivered</p>
+      <p class="small">{{ fu.dispatched_in_week }} sent, {{ fu.collected_in_week }} collected this week ·
+        median {{ fu.median_days_to_dispatch if fu.median_days_to_dispatch is not none else '–' }} days from payment to dispatch ·
+        <strong>{{ fu.awaiting_dispatch_now }}</strong> paid and waiting{% if fu.awaiting_dispatch_now %} (oldest {{ fu.oldest_waiting_days }} days){% endif %} ·
+        {{ fu.on_the_way_now }} on the way</p>
+      <div class="table-wrap">
+      <table class="lines">
+        <thead><tr><th scope="col">Courier</th><th scope="col" class="num">Sent</th><th scope="col" class="num">Delivered</th>
+          <th scope="col" class="num">Median days</th><th scope="col" class="num">On time</th></tr></thead>
+        <tbody>{% for c in fu.couriers %}
+          <tr><td>{{ c.label }} <span class="small">· {{ c.eta }}</span></td><td class="num">{{ c.sent }}</td>
+            <td class="num">{{ c.delivered }}{% if c.failed %} · {{ c.failed }} failed{% endif %}</td>
+            <td class="num">{{ c.median_days if c.median_days is not none else '–' }}</td>
+            <td class="num">{% if c.with_promise %}{{ c.on_time }} of {{ c.with_promise }}{% else %}–{% endif %}</td></tr>{% endfor %}</tbody>
+      </table>
+      </div>
+      <p class="small">“On time” uses the top of the promised range; door-to-door and collection have no day count.</p>
+    </article>
+
+    <article class="ops-step">
+      <p class="ops-kicker">Returns</p>
+      {% if rt.opened_in_week or rt.restocked_in_week or rt.written_off_in_week or rt.awaiting_arrival_now or rt.awaiting_decision_now %}
+      <ul class="meters">
+        <li><span class="meter-name">Opened this week</span>{{ meter(rt.opened_in_week, s.sold_in_week, 'Returns opened: ' ~ rt.opened_in_week ~ ' of ' ~ s.sold_in_week ~ ' items sold') }}
+          <span class="meter-figure">{{ rt.opened_in_week }} · {{ pct(rt.return_rate) }}</span></li>
+      </ul>
+      {% if rt.reasons %}<p class="small">Reasons: {% for k, v in rt.reasons.items() %}{{ k | replace("_", " ") }} {{ v }}{{ ", " if not loop.last }}{% endfor %}</p>{% endif %}
+      <p class="small">Restocked {{ rt.restocked_in_week }} ({{ zar(rt.restocked_value_zar) }}) ·
+        written off {{ rt.written_off_in_week }} ({{ zar(rt.written_off_value_zar) }}) ·
+        open: {{ rt.awaiting_arrival_now }} not back yet, <strong>{{ rt.awaiting_decision_now }}</strong> to decide</p>
+      {% else %}<p class="empty-state">No returns this week, and none open.</p>{% endif %}
+    </article>
+
+    <article class="ops-step">
+      <p class="ops-kicker">Shoppers · sessions this week</p>
+      {% set steps = [("Visited", f.sessions), ("Viewed a product", f.viewed_a_product), ("Added to cart", f.added_to_cart),
+                      ("Started checkout", f.started_checkout), ("Placed an order", f.placed_an_order)] %}
+      <ul class="meters">
+        {% for name, n in steps %}
+        <li><span class="meter-name">{{ name }}</span>{{ meter(n, f.sessions, name ~ ': ' ~ n ~ ' sessions') }}
+          <span class="meter-figure">{{ n }}</span></li>
+        {% endfor %}
+      </ul>
+      <p class="small">Assistant: {{ f.questions }} questions, handed off {{ pct(f.handoff_share) }}.</p>
+      {% if f.top_unanswered %}
+      <p class="small"><strong>Top unanswered</strong> (personal details already removed):</p>
+      <ol class="small">{% for q in f.top_unanswered %}<li>“{{ q.query }}” · {{ q.count }}</li>{% endfor %}</ol>
+      {% endif %}
+    </article>
+
+    <article class="ops-step">
+      <p class="ops-kicker">Payments · attempts started</p>
+      {% if r.payments %}
+      <table class="lines">
+        <thead><tr><th scope="col">Provider</th><th scope="col" class="num">Paid</th><th scope="col" class="num">Failed</th>
+          <th scope="col" class="num">Pending</th><th scope="col" class="num">Success</th></tr></thead>
+        <tbody>{% for p in r.payments %}
+          <tr><td>{{ p.provider }}</td><td class="num">{{ p.paid }}</td><td class="num">{{ p.failed }}</td>
+            <td class="num">{{ p.pending }}</td><td class="num">{{ pct(p.success_rate) }}</td></tr>{% endfor %}</tbody>
+      </table>
+      {% else %}<p class="empty-state">No payments started this week.</p>{% endif %}
+    </article>
+  </div>
+
+  <article class="ops-step">
+    <p class="ops-kicker">By grade and category</p>
+    <div class="table-wrap">
+    <table class="lines">
+      <thead><tr><th scope="col">Grade</th><th scope="col" class="num">Sold this week</th><th scope="col" class="num">On offer</th>
+        <th scope="col" class="num">Median days to sell, all time</th></tr></thead>
+      <tbody>{% for g, v in s.by_grade.items() %}
+        <tr><td>{{ g }} · {{ v.label }}</td><td class="num">{{ v.sold_in_week }}</td><td class="num">{{ v.on_offer }}</td>
+          <td class="num">{{ v.median_days_to_sell if v.median_days_to_sell is not none else '–' }}</td></tr>{% endfor %}</tbody>
+    </table>
+    </div>
+    <table class="lines">
+      <thead><tr><th scope="col">Category</th><th scope="col" class="num">Sold this week</th><th scope="col" class="num">Item sales</th>
+        <th scope="col" class="num">On offer</th></tr></thead>
+      <tbody>{% for c, v in s.by_category.items() %}
+        <tr><td>{{ c }}</td><td class="num">{{ v.sold_in_week }}</td><td class="num">{{ zar(v.item_sales_zar) }}</td>
+          <td class="num">{{ v.on_offer }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <p class="small">Definitions: a sale counts when the provider confirms payment; refunds count when complete.
+      Full definitions are at the top of <code>store/reporting.py</code>.</p>
+  </article>
+</section>
+{% endblock %}

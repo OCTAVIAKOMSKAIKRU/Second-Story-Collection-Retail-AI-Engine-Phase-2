@@ -5,38 +5,80 @@ Run:  pip install -r requirements.txt && python app.py   (http://127.0.0.1:5000)
 Settings (environment variables, all optional):
   STORE_DB          SQLite file for orders           (default data/store.db)
   EVENTS_DIR        folder for the event log           (default data/events)
-  WHATSAPP_NUMBER   team number for assistant handoffs (digits, e.g. 27821234567); unset = no link
+  BOTLHALE_API_KEY, BOTLHALE_ORG_ID  switch on translation for other SA languages (store/translate.py)
+  WHATSAPP_NUMBER   overrides the shop number in data/store_facts.json (contact.whatsapp) for click-to-chat links
   ALLOWED_ORIGINS   comma-separated origins allowed to call /chat cross-site (e.g. a Figma prototype)
   PUBLIC_BASE_URL   the shop's public https address, used for payment return and webhook URLs
   Payment providers: see store/payments.py and docs/payments/PAYMENTS.md (OZOW_*, PEACH_*, PAYMENTS_DEMO).
+  Alerts by email:   see store/alerts.py and docs/alerts/ALERTS.md (ALERT_*, ALERTS_DIR).
+  OPS_KEY           staff key for /ops/alerts from another computer; unset = that page opens only on this computer
+  ACCOUNTS_ENABLED  1 = shoppers can keep their pieces on any device, signing in by email link (store/accounts.py).
+                    Needs PII_HASH_KEY, and ACCOUNTS_DEMO=1 (links shown on /account/outbox, nothing emailed)
+                    or Gmail sending (ALERT_SMTP_*) with an https PUBLIC_BASE_URL. Off if anything is missing.
+  HOST              address to listen on (default 127.0.0.1; the Docker image sets 0.0.0.0 inside the container)
 
 Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, context_echo}.
 """
+import hashlib
+import hmac
 import os
 import secrets
+import sys
+import threading
+import time
+from datetime import date, timedelta
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
 
+from store import reporting
+from store.accounts import AccountError, DemoOutbox, accounts_from_env
+from store.alerts import RULES, notifier_from_env
 from store.catalog import ROOT, load_store
-from store.events import CLIENT_EVENT_TYPES, FRAMES, EventLog
+from store.events import CLIENT_EVENT_TYPES, FRAMES, WHATSAPP_TOUCHPOINTS, EventLog
 from store.knowledge import Assistant
 from store.orders import OrderBook, OrderError
 from store import refunds as refund_flow
 from store.payments import PaymentError, providers_from_env
+from store.translate import LANGUAGES, MultilingualAssistant, translator_from_env
+from store.whatsapp import wa_link
 
 SESSION_COOKIE = "ss_sid"
+ACCOUNT_COOKIE = "ss_acc"  # separate from the shop session: set only by a used sign-in link
+OPS_COOKIE = "ss_ops"
+OPS_MAX_FAILURES, OPS_LOCKOUT_SECONDS = 5, 15 * 60
+FORWARDING_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP")
+TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is echoed into the page
+    "sent": "Test email sent. Check both inboxes, and the spam folder the first time.",
+    "not_configured": "Not sent: finish steps 1 and 2 first.",
+    "login_refused": "Gmail refused the login. Check ALERT_SMTP_USER and that ALERT_SMTP_PASSWORD is an app password.",
+    "recipient_refused": "Gmail refused a recipient address. Check ALERT_TO.",
+    "cannot_connect": "Couldn't reach Gmail. Check this computer's internet connection or firewall.",
+    "smtp_error": "Gmail returned an error. Try again in a minute.",
+}
 
 
-def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None):
+def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None, alert_notifier=None,
+               translator=None, accounts_env=None, link_sender=None):
     app = Flask(__name__)
     store = load_store()  # fails loudly if a catalogue gate fails
-    assistant = Assistant(store, whatsapp_number if whatsapp_number is not None else os.getenv("WHATSAPP_NUMBER"))
+    if whatsapp_number is None:  # env overrides the number in store facts; "" switches WhatsApp off (tests)
+        whatsapp_number = os.getenv("WHATSAPP_NUMBER") or (store.facts.get("contact") or {}).get("whatsapp")
     orders = OrderBook(store_db or os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), store)
+    # The assistant reads live stock and the shopper's own orders from the order book (store/shop_tools.py).
+    assistant = Assistant(store, whatsapp_number, availability=orders.availability,
+                          orders_for_session=orders.orders_for_session)
+    # Off unless BOTLHALE_API_KEY and BOTLHALE_ORG_ID are set; then other SA languages are translated in and out.
+    chat_bot = MultilingualAssistant(assistant, translator if translator is not None else translator_from_env(ROOT))
     events = EventLog(events_dir or os.getenv("EVENTS_DIR") or os.path.join(ROOT, "data", "events"))
     providers = payment_providers if payment_providers is not None else providers_from_env()
+    alerts = alert_notifier if alert_notifier is not None else notifier_from_env(ROOT)
+    accounts, accounts_mode, accounts_off_reason = accounts_from_env(orders, accounts_env)
+    if accounts_mode == "off" and (accounts_env or os.environ).get("ACCOUNTS_ENABLED") == "1":
+        app.logger.warning("accounts stay off: %s", accounts_off_reason)
+    outbox = DemoOutbox()
     app.config.update(STORE=store, ASSISTANT=assistant, ORDERS=orders, EVENTS=events, PAYMENTS=providers,
-                      JSON_SORT_KEYS=False)
+                      ALERTS=alerts, ACCOUNTS=accounts, ACCOUNTS_MODE=accounts_mode, OUTBOX=outbox, JSON_SORT_KEYS=False)
 
     origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
     if origins:  # Phase 2 allowed every origin; now only those named
@@ -67,6 +109,8 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     def finish(resp):
         # Peach returns the shopper with a cross-site POST, which (SameSite=Lax) arrives without our
         # cookie; minting one there would overwrite the shopper's session. Webhooks have no session.
+        if g.get("account_expired"):  # already revoked on the server; tidy the browser's copy too
+            resp.delete_cookie(ACCOUNT_COOKIE, httponly=True, samesite="Lax", secure=request.is_secure)
         if g.get("new_sid") and request.endpoint not in ("pay_return", "webhook"):
             resp.set_cookie(SESSION_COOKIE, g.sid, max_age=60 * 60 * 24 * 30,
                             httponly=True, samesite="Lax", secure=request.is_secure)
@@ -79,7 +123,26 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
 
     @app.context_processor
     def shared():
-        return {"store": store, "availability": orders.availability, "payment_providers": providers}
+        return {"store": store, "availability": orders.availability, "payment_providers": providers,
+                "whatsapp": lambda text="": wa_link(assistant.whatsapp, text),  # None when WhatsApp is off
+                "multilingual": chat_bot.translator is not None,
+                "accounts_on": accounts is not None, "signed_in": current_account(),
+                "signed_out_idle": g.get("account_expired", False)}
+
+    def current_account():
+        if accounts is None:
+            return None
+        if "account" not in g:
+            g.account, g.account_expired = accounts.session_state(request.cookies.get(ACCOUNT_COOKIE))
+        return g.account
+
+    def my_order_ids(limit=10):
+        """This browser's orders, plus the signed-in account's claimed orders, newest first, no repeats."""
+        ids = [o["order_id"] for o in orders.orders_for_session(session_id(), limit=limit)]
+        acc = current_account()
+        if acc:
+            ids += [i for i in accounts.order_ids(acc["account_id"], limit) if i not in ids]
+        return ids
 
     def item_view(item):
         return {**item, "grade_info": store.grades[item["grade"]], "availability": orders.availability(item["id"])}
@@ -126,9 +189,171 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         o = orders.get_public(order_id)
         if not o:
             abort(404)
-        owner = orders.is_owner(order_id, session_id())
+        placed_here = orders.is_owner(order_id, session_id())
+        acc = current_account()
+        owner = placed_here or bool(acc and accounts.owns(acc["account_id"], order_id))
         return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]],
-                               can_pay=owner and o["status"] == "awaiting_payment")
+                               can_pay=placed_here and o["status"] == "awaiting_payment",  # payment: placing browser only
+                               owner=owner, offer_account=placed_here and accounts is not None and not acc,
+                               fulfilment=orders.fulfilment(order_id) if owner else None)  # tracking: buyer only
+
+    @app.get("/profile")
+    def profile():
+        """'Your pieces': this browser's orders (server, by session cookie, the order page's own ownership
+        rule), plus a signed-in account's orders, and saved pieces (ids kept in the browser). No password and
+        no contact details shown: a signed-in address appears masked."""
+        log("page_view", "09_Profile")
+        mine = [orders.get_public(i) for i in my_order_ids()]
+        acc = current_account()
+        unclaimed = accounts.unclaimed_count(acc["account_id"]) if acc else 0
+        # Only the delivery status reaches the page: not staff names, notes or courier references.
+        fulfil = {o["order_id"]: (orders.fulfilment(o["order_id"]) or {}).get("status") for o in mine if o}
+        # Payment stays with the browser that placed the order, so only those cards offer "Complete payment".
+        placed_here = {o["order_id"] for o in orders.orders_for_session(session_id(), limit=10)}
+        return render_template("profile.html", frame="09_Profile", my_orders=[o for o in mine if o], fulfil=fulfil,
+                               unclaimed=unclaimed, placed_here=placed_here)
+
+    @app.post("/api/items")
+    def api_items():
+        """Public listing details and live availability for saved pieces. Unknown ids are dropped."""
+        data = request.get_json(silent=True) or {}
+        ids = data.get("items") if isinstance(data.get("items"), list) else []
+        ids = list(dict.fromkeys(i for i in ids if isinstance(i, str) and i in store.items))[:50]
+        # Pieces in this browser's own (not cancelled) orders, so they read "in your order", not "reserved".
+        yours = {}
+        for oid in my_order_ids():
+            o = orders.get_public(oid) or {}
+            if o.get("status") not in (None, "cancelled"):
+                for line in o.get("lines", []):
+                    yours.setdefault(line["item_id"], oid)
+        out = []
+        for i in ids:
+            v = item_view(store.items[i])
+            out.append({"id": i, "title": v["title"], "price_zar": v["price_zar"], "category": v["category"],
+                        "grade": v["grade"], "grade_label": v["grade_info"]["label"], "availability": v["availability"],
+                        "your_order": yours.get(i)})
+        return jsonify(status="success", items=out)
+
+    # ---- accounts: sign in by email link (store/accounts.py); every route 404s while accounts are off ----
+
+    SENT = "If that address can receive email, a sign-in link is on its way. It works once, for 15 minutes."
+
+    def accounts_page(view, status=200, **kw):
+        resp = app.make_response((render_template("account.html", frame="09_Profile", view=view,
+                                                  demo=accounts_mode == "demo", **kw), status))
+        resp.headers["Cache-Control"] = "no-store"
+        # strict-origin: other sites never see the token URL (only the bare origin), and the browser still sends
+        # a real Origin header on our own form POSTs. "no-referrer" made browsers send "Origin: null", which the
+        # same-origin check rightly refuses, so the confirm step failed in a real browser.
+        resp.headers["Referrer-Policy"] = "strict-origin"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    def deliver_link(email, token):
+        if accounts_mode == "demo":
+            outbox.send(session_id(), email, "/account/verify?t=" + token)  # relative: no Host header in links
+        elif link_sender is not None:
+            link_sender(email, token)
+        else:
+            from store.alerts import AlertConfig, SendError, smtp_send
+            from email.message import EmailMessage
+            from email.utils import formataddr
+            cfg = AlertConfig.from_env()
+            m = EmailMessage()
+            m["Subject"], m["To"] = "Your Second Story sign-in link", email
+            m["From"] = formataddr(("Second Story Collective", cfg.sender))
+            m.set_content("Open this link to keep your pieces and orders on any device. It works once, for 15 "
+                          f"minutes:\n\n{cfg.base_url}/account/verify?t={token}\n\nDidn't ask for it? Ignore this "
+                          "email: nothing happens unless the link is opened.")
+            try:
+                smtp_send(cfg, m)
+            except SendError as e:
+                app.logger.warning("sign-in link not sent: %s", e.code)  # the shopper still sees the same reply
+
+    @app.get("/account/sign-in")
+    def account_sign_in():
+        if accounts is None:
+            abort(404)
+        if current_account():
+            return redirect("/profile")
+        return accounts_page("sign_in")
+
+    @app.post("/account/link")
+    def account_link():
+        if accounts is None:
+            abort(404)
+        if not same_origin():
+            return accounts_page("sign_in", 403, error="Request refused.")
+        if request.form.get("website"):  # honeypot: people never see this field, form-filling bots do
+            return accounts_page("sent", message=SENT)
+        order_id = request.form.get("order_id")
+        acc = current_account()
+        if request.form.get("again") and acc:  # a fresh link for the signed-in account (sensitive steps)
+            email = accounts.email_for(acc["account_id"])
+        elif order_id:
+            email = accounts.order_email(order_id, session_id())
+        else:
+            email = request.form.get("email")
+        made = accounts.request_link(email, request.remote_addr)
+        if made:
+            deliver_link(made[1], made[0])
+            log("account_link_requested", "09_Profile", order_id=order_id if order_id else None)
+        return accounts_page("sent", message=SENT)  # same reply whether or not anything was sent
+
+    @app.get("/account/outbox")
+    def account_outbox():
+        if accounts is None or accounts_mode != "demo":
+            abort(404)
+        return accounts_page("outbox", links=outbox.for_session(session_id()))
+
+    @app.get("/account/verify")
+    def account_verify():
+        if accounts is None:
+            abort(404)
+        token = request.args.get("t", "")
+        # Opening the link only shows a button: email scanners that pre-open links must not use them up.
+        return accounts_page("confirm" if accounts.link_valid(token) else "expired", token=token)
+
+    @app.post("/account/verify")
+    def account_verify_post():
+        if accounts is None:
+            abort(404)
+        if not same_origin():
+            return accounts_page("expired", 403)
+        try:
+            remember = request.form.get("remember") == "1"
+            _, cookie = accounts.sign_in(request.form.get("token", ""), session_id(), remember=remember)
+        except AccountError as e:
+            return accounts_page("expired", 400, error=str(e))
+        g.pop("account", None)
+        log("account_signed_in", "09_Profile")
+        resp = redirect("/profile")
+        # A brand-new cookie, never one the request brought (no session fixation). The shop session is left
+        # alone, so this browser can still pay for the orders it placed.
+        # Not remembered: a browser-session cookie, gone when the browser closes (the server limits apply too).
+        resp.set_cookie(ACCOUNT_COOKIE, cookie, max_age=60 * 60 * 24 * 30 if remember else None, httponly=True,
+                        samesite="Lax", secure=request.is_secure)
+        return resp
+
+    @app.post("/account/sign-out")
+    def account_sign_out():
+        if accounts is None:
+            abort(404)
+        resp = redirect("/profile")
+        if same_origin() and current_account():
+            accounts.sign_out(request.cookies.get(ACCOUNT_COOKIE), everywhere=request.form.get("everywhere") == "1")
+            log("account_signed_out", "09_Profile")
+            resp.delete_cookie(ACCOUNT_COOKIE, httponly=True, samesite="Lax", secure=request.is_secure)
+        return resp
+
+    @app.post("/account/claim")
+    def account_claim():
+        if accounts is None:
+            abort(404)
+        acc = current_account()
+        if same_origin() and acc and acc["recent"]:  # adding orders needs a sign-in from the last 15 minutes
+            accounts.confirm_unclaimed(acc["account_id"])
+        return redirect("/profile#orders")
 
     @app.get("/about")
     def about():
@@ -179,7 +404,8 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if etype not in CLIENT_EVENT_TYPES or frame not in FRAMES:
             return jsonify(status="error", message="Event not accepted"), 400
         item_id = data.get("item_id") if data.get("item_id") in store.items else None
-        log(etype, frame, item_id=item_id)
+        reason = data.get("reason") if etype == "whatsapp_opened" and data.get("reason") in WHATSAPP_TOUCHPOINTS else None
+        log(etype, frame, item_id=item_id, **({"reason": reason} if reason else {}))
         return jsonify(status="success")
 
     # ---- payment ----------------------------------------------------------------------------
@@ -207,6 +433,10 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if settled == "conflict":
             app.logger.error("payment %s for %s confirmed but could not be applied; needs a person",
                              payment["payment_id"], payment["order_id"])
+            alerts.raise_alert("payment_conflict", f"Order {payment['order_id']}: {payment['provider']} payment "
+                               "confirmed but not applied", {"order_id": payment["order_id"],
+                                                             "provider": payment["provider"],
+                                                             "amount_zar": payment["amount_cents"] / 100})
         return settled
 
     @app.post("/api/orders/<order_id>/pay")
@@ -251,7 +481,9 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         headers = {k.lower(): v for k, v in request.headers.items()}
         if not provider.verify_webhook(headers, raw, public_url(provider, f"/webhooks/{provider_name}")):
             log("webhook_rejected", "06_Order", provider=provider_name)
-            app.logger.warning("rejected %s webhook: signature did not verify", provider_name)  # alert on this
+            app.logger.warning("rejected %s webhook: signature did not verify", provider_name)
+            alerts.raise_alert("webhook_rejected", f"A {provider_name} notification failed its signature check",
+                               {"provider": provider_name})
             return jsonify(status="error"), 401
         log("webhook_received", "06_Order", provider=provider_name)
         for payment in orders.open_payments(provider=provider_name, limit=20):
@@ -278,6 +510,114 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
             abort(404)
         return redirect(f"/pay/return/{payment['order_id']}", code=303)
 
+    # ---- staff: alert onboarding ------------------------------------------------------------
+    # Open on the computer running the shop, or from elsewhere with OPS_KEY. Secrets are never
+    # entered or shown here: the page reads which settings exist and can send a test email.
+
+    failures, failures_lock = {}, threading.Lock()
+
+    def is_local():
+        return request.remote_addr in ("127.0.0.1", "::1") and not any(h in request.headers for h in FORWARDING_HEADERS)
+
+    def ops_token(key):
+        return hmac.new(key.encode(), b"second-story-ops-v1", hashlib.sha256).hexdigest()
+
+    def ops_allowed():
+        if is_local():
+            return True
+        key = os.getenv("OPS_KEY")
+        cookie = request.cookies.get(OPS_COOKIE, "")
+        return bool(key and cookie and hmac.compare_digest(cookie, ops_token(key)))
+
+    def locked_out(addr):
+        with failures_lock:
+            times = [t for t in failures.get(addr, []) if time.time() - t < OPS_LOCKOUT_SECONDS]
+            failures[addr] = times
+            return len(times) >= OPS_MAX_FAILURES
+
+    def onboarding_steps():
+        status = alerts.config.status()
+        last_test = alerts.last_test()
+        tested = bool(last_test and last_test.get("outcome") == "sent")
+        done = [status["recipients"] != [] and not status["invalid_recipients"],
+                bool(status["sender"]) and status["password_set"], None, tested]
+        done[2] = done[0] and done[1]  # step 3 is a review: done once there is someone to send to, and a sender
+        current = next((i for i, d in enumerate(done) if not d), len(done))
+        return status, last_test, done, current
+
+    def ops_refused():
+        """None if this request may see staff pages; otherwise the response to send instead."""
+        if ops_allowed():
+            return None
+        if not os.getenv("OPS_KEY"):
+            abort(404)
+        return render_template("ops_login.html", frame="ops", locked=locked_out(request.remote_addr)), 401
+
+    def staff_response(html):
+        resp = app.make_response(html)
+        resp.headers["Cache-Control"] = "no-store"
+        resp.headers["X-Robots-Tag"] = "noindex"
+        return resp
+
+    @app.get("/ops/alerts")
+    def ops_alerts():
+        refused = ops_refused()
+        if refused:
+            return refused
+        status, last_test, done, current = onboarding_steps()
+        message = TEST_MESSAGES.get(request.args.get("test", ""))
+        by_category = {}
+        for rule_id, rule in RULES.items():
+            by_category.setdefault(rule.category, []).append((rule_id, rule))
+        return staff_response(render_template(
+            "ops_alerts.html", frame="ops", status=status, last_test=last_test, done=done, current=current,
+            message=message, message_ok=request.args.get("test") == "sent", rules=by_category,
+            recent=alerts.recent(15), show_paths=is_local(), python=sys.executable, root=ROOT))
+
+    @app.get("/ops/report")
+    def ops_report():
+        refused = ops_refused()
+        if refused:
+            return refused
+        try:
+            day = date.fromisoformat(request.args["week"]) if request.args.get("week") else None
+        except ValueError:
+            abort(404)
+        start, end = reporting.week_bounds(day)
+        report = reporting.build(store, orders.db_path, events.directory, start, end)
+        week_start = date.fromisoformat(report["week_start"])
+        return staff_response(render_template(
+            "ops_report.html", frame="ops", r=report, zar=reporting.zar, pct=reporting.pct,
+            prev_week=(week_start - timedelta(days=7)).isoformat(),
+            next_week=(week_start + timedelta(days=7)).isoformat() if report["complete"] else None))
+
+    @app.post("/ops/login")
+    def ops_login():
+        key = os.getenv("OPS_KEY")
+        if not key or not same_origin():
+            abort(404)
+        addr = request.remote_addr
+        if locked_out(addr):
+            return render_template("ops_login.html", frame="ops", locked=True), 429
+        if not hmac.compare_digest(request.form.get("key", "").encode(), key.encode()):
+            with failures_lock:
+                failures.setdefault(addr, []).append(time.time())
+            if locked_out(addr):
+                alerts.raise_alert("ops_access_denied", f"{OPS_MAX_FAILURES} wrong staff keys in 15 minutes; locked out",
+                                   {"attempts": OPS_MAX_FAILURES})
+            return render_template("ops_login.html", frame="ops", wrong=True, locked=locked_out(addr)), 401
+        resp = redirect("/ops/alerts", code=303)
+        resp.set_cookie(OPS_COOKIE, ops_token(key), max_age=12 * 60 * 60, httponly=True, samesite="Strict",
+                        secure=request.is_secure, path="/ops")
+        return resp
+
+    @app.post("/ops/alerts/test")
+    def ops_alerts_test():
+        if not ops_allowed() or not same_origin():
+            abort(404)
+        result = alerts.send_test(who="the staff alerts page")  # synchronous: the person waits for the answer
+        return redirect(f"/ops/alerts?test={result['outcome']}#step-4", code=303)
+
     @app.post("/chat")
     def chat():
         data = request.get_json(silent=True)
@@ -287,14 +627,17 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         product_id = data.get("product_id") if data.get("product_id") in store.items else None
         product_meta = data.get("product") if isinstance(data.get("product"), dict) else None
         message = str(data["message"])[:500]
-        result = assistant.answer(message, frame, product_id, product_meta)
+        result = chat_bot.answer(message, frame, product_id, product_meta, session=session_id())
         log("chat_question", frame, item_id=product_id, query=message, confidence=result["confidence"],
-            handoff=result["handoff"], sources=result["sources"], kb_version=result["kb_version"])
+            handoff=result["handoff"], sources=result["sources"], kb_version=result["kb_version"],
+            lang=result["lang"], outcome=result["translation"])
         return jsonify(status="success", reply=result["reply"], context_echo=frame, sources=result["sources"],
-                       handoff=result["handoff"], items=result["items"], confidence=result["confidence"])
+                       handoff=result["handoff"], items=result["items"], confidence=result["confidence"],
+                       whatsapp=result["whatsapp"], lang=result["lang"], lang_label=LANGUAGES.get(result["lang"]),
+                       reply_en=result.get("reply_en"))
 
     return app
 
 
 if __name__ == "__main__":
-    create_app().run(host="127.0.0.1", port=int(os.getenv("PORT", "5000")), debug=False)
+    create_app().run(host=os.getenv("HOST", "127.0.0.1"), port=int(os.getenv("PORT", "5000")), debug=False)

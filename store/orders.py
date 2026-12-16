@@ -14,8 +14,11 @@ import os
 import re
 import secrets
 import sqlite3
+import sys
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+
+from store.privacy import scrub
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS orders (
@@ -79,7 +82,48 @@ CREATE TABLE IF NOT EXISTS refunds (
     detail          TEXT,
     updated_at      TEXT NOT NULL
 );
+-- Getting a paid order to the shopper. One row per order. Checkout collects no delivery address: it is
+-- arranged with the shopper directly (address_arranged says how) and never stored here.
+CREATE TABLE IF NOT EXISTS fulfilments (
+    order_id         TEXT PRIMARY KEY REFERENCES orders(order_id),
+    delivery_id      TEXT NOT NULL,
+    status           TEXT NOT NULL CHECK (status IN ('dispatched','delivered','failed')),
+    address_arranged TEXT NOT NULL CHECK (address_arranged IN ('whatsapp','phone','email','in_person','collection')),
+    courier_ref      TEXT,
+    promised_days    INTEGER,
+    dispatched_at    TEXT NOT NULL,
+    dispatched_by    TEXT NOT NULL,
+    delivered_at     TEXT,
+    closed_by        TEXT,
+    note             TEXT,
+    updated_at       TEXT NOT NULL
+);
+-- A piece coming back. Statuses: requested -> received -> restocked | written_off;  requested -> rejected.
+-- Restocking (one named person) puts the piece back on sale by releasing its reservation.
+CREATE TABLE IF NOT EXISTS returns (
+    return_id    INTEGER PRIMARY KEY AUTOINCREMENT,
+    order_id     TEXT NOT NULL,
+    item_id      TEXT NOT NULL,
+    reason       TEXT NOT NULL CHECK (reason IN ('damaged_in_transit','not_as_described','faulty','changed_mind','other')),
+    note         TEXT,
+    status       TEXT NOT NULL CHECK (status IN ('requested','received','restocked','written_off','rejected')),
+    requested_by TEXT NOT NULL,
+    requested_at TEXT NOT NULL,
+    received_by  TEXT,
+    received_at  TEXT,
+    decided_by   TEXT,
+    decided_at   TEXT,
+    updated_at   TEXT NOT NULL,
+    FOREIGN KEY (order_id, item_id) REFERENCES order_items(order_id, item_id)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS one_return_per_sold_item ON returns(order_id, item_id) WHERE status <> 'rejected';
 """
+# Tables added after the first release. Opening an existing database that lacks any of them makes a backup
+# copy first (see OrderBook.__init__), so adding them can always be undone by restoring that file.
+ADDED_TABLES = ("refunds", "fulfilments", "returns")
+ARRANGED = ("whatsapp", "phone", "email", "in_person")
+RETURN_REASONS = ("damaged_in_transit", "not_as_described", "faulty", "changed_mind", "other")
+COURIER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,39}$")
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 PHONE = re.compile(r"^(?:\+27|0)\d{9}$")
@@ -102,8 +146,28 @@ class OrderBook:
         self.db_path = db_path
         self.store = store
         os.makedirs(os.path.dirname(os.path.abspath(db_path)), exist_ok=True)
+        self.backup_path = None
         with closing(self._connect()) as db:
+            tables = {r[0] for r in db.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+            if "orders" in tables and not set(ADDED_TABLES) <= tables:
+                # An existing shop database is about to gain tables: copy it first. If the copy fails, stop
+                # here rather than change a database that has no backup.
+                self.backup_path = self._backup(db, sorted(set(ADDED_TABLES) - tables))
             db.executescript(SCHEMA)
+
+    def _backup(self, db, adding):
+        folder = os.path.join(os.path.dirname(os.path.abspath(self.db_path)), "backups")
+        os.makedirs(folder, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        stem = os.path.splitext(os.path.basename(self.db_path))[0]
+        path = os.path.join(folder, f"{stem}-{stamp}-before-{'-'.join(adding)}.db")
+        with closing(sqlite3.connect(path)) as copy:
+            db.backup(copy)  # SQLite's online backup: a consistent copy even while the shop is running
+        # It holds customer contact details. On Linux and macOS this makes it owner-only; Windows ignores the
+        # mode, and the file is protected by the folder's permissions (a user profile is private by default).
+        os.chmod(path, 0o600)
+        print(f"orders: backed up {self.db_path} to {path} before adding table(s) {', '.join(adding)}", file=sys.stderr)
+        return path
 
     def _connect(self):
         db = sqlite3.connect(self.db_path, timeout=10, isolation_level=None)
@@ -211,6 +275,17 @@ class OrderBook:
             o = db.execute("SELECT session_id FROM orders WHERE order_id = ?", (order_id,)).fetchone()
         return bool(o and session_id and o["session_id"] == session_id)
 
+    def orders_for_session(self, session_id, limit=3):
+        """Read-only, for the assistant: this browser's own orders, newest first, with no contact details.
+        Same ownership rule as the order page (is_owner): the session that placed the order."""
+        if not session_id:
+            return []
+        with closing(self._connect()) as db:
+            rows = db.execute("SELECT o.order_id, o.status, f.status AS fulfilment FROM orders o "
+                              "LEFT JOIN fulfilments f ON f.order_id = o.order_id WHERE o.session_id = ? "
+                              "ORDER BY o.created_at DESC, o.order_id LIMIT ?", (session_id, int(limit))).fetchall()
+        return [dict(r) for r in rows]
+
     def add_payment(self, order_id, provider, provider_ref, amount_cents):
         now = _now()
         with closing(self._connect()) as db:
@@ -234,6 +309,23 @@ class OrderBook:
         sql += " ORDER BY payment_id DESC LIMIT ?"; args.append(limit)
         with closing(self._connect()) as db:
             return [dict(r) for r in db.execute(sql, args)]
+
+    def stale_pending_payments(self, older_than_hours=48):
+        """Read-only, for alerts: pending payments the shop no longer checks automatically."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT payment_id, order_id, provider, created_at FROM payments WHERE status = 'pending' "
+                "AND created_at < ? ORDER BY created_at", (cutoff.replace("+00:00", "Z"),))]
+
+    def unpaid_orders_holding_items(self, older_than_hours=24):
+        """Read-only, for alerts: orders still awaiting payment that keep items reserved."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT o.order_id, o.created_at, COUNT(r.item_id) AS items FROM orders o "
+                "JOIN reservations r ON r.order_id = o.order_id WHERE o.status = 'awaiting_payment' "
+                "AND o.created_at < ? GROUP BY o.order_id ORDER BY o.created_at", (cutoff.replace("+00:00", "Z"),))]
 
     def settle(self, payment_id, outcome, detail=None, transaction_id=None):
         """Apply a provider-confirmed outcome. Returns 'paid', 'already_paid', 'pending', 'failed' or 'conflict'.
@@ -370,6 +462,212 @@ class OrderBook:
             sql += f" AND status IN ({','.join('?' * len(statuses))})"; args.extend(statuses)
         with closing(self._connect()) as db:
             return [dict(r) for r in db.execute(sql + " ORDER BY refund_id", args)]
+
+    # ---- fulfilment -----------------------------------------------------------------------------
+    # dispatched -> delivered | failed. A Woodstock collection is recorded straight as delivered.
+    # Names are who did it (like refunds); notes are short and must not hold an address.
+
+    @staticmethod
+    def _who(name, field):
+        name = " ".join(str(name or "").split())[:60]
+        if not name:
+            raise OrderError("Say who is doing this (--by).", field)
+        return name
+
+    @staticmethod
+    def _note(note):
+        note = scrub(" ".join(str(note or "").split()))[:200]
+        return note or None
+
+    def promised_days(self, delivery_id):
+        """The upper end of a delivery option's ETA in days ('7-9 days' -> 9), or None if it promises none."""
+        eta = str(self.store.delivery.get(delivery_id, {}).get("eta", ""))
+        m = re.search(r"(\d+)\s*(?:-|–|to)\s*(\d+)\s*days?", eta) or re.search(r"(\d+)\s*days?", eta)
+        return int(m.groups()[-1]) if m else None
+
+    def _paid_order(self, db, order_id):
+        o = db.execute("SELECT * FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+        if not o:
+            raise OrderError(f"No order {order_id}.", "order")
+        if not db.execute("SELECT 1 FROM payments WHERE order_id = ? AND status = 'paid'", (order_id,)).fetchone():
+            raise OrderError(f"Order {order_id} has no confirmed payment; don't send it yet.", "order")
+        return o
+
+    def dispatch(self, order_id, by, address_arranged, courier_ref=None, note=None, collected=False):
+        """Record that a paid order left (or, with collected=True, was collected in Woodstock)."""
+        by = self._who(by, "by")
+        courier_ref = (courier_ref or "").strip() or None
+        if courier_ref and not COURIER_REF.match(courier_ref):
+            raise OrderError("A tracking reference is 4-40 letters, digits or dashes.", "courier_ref")
+        now = _now()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                o = self._paid_order(db, order_id)
+                is_collection = o["delivery_id"] == "woodstock"
+                if collected != is_collection:
+                    raise OrderError("This order is a Woodstock collection: record it with 'collected'." if is_collection
+                                     else f"This order goes by {o['delivery_id']}, not collection: use 'dispatch'.",
+                                     "delivery")
+                arranged = "collection" if collected else address_arranged
+                if not collected and arranged not in ARRANGED:
+                    raise OrderError(f"Say how the address was arranged: one of {', '.join(ARRANGED)}.", "address")
+                if db.execute("SELECT 1 FROM fulfilments WHERE order_id = ?", (order_id,)).fetchone():
+                    raise OrderError(f"Order {order_id} is already recorded as sent.", "order")
+                db.execute("INSERT INTO fulfilments (order_id, delivery_id, status, address_arranged, courier_ref, "
+                           "promised_days, dispatched_at, dispatched_by, delivered_at, closed_by, note, updated_at) "
+                           "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                           (order_id, o["delivery_id"], "delivered" if collected else "dispatched", arranged,
+                            courier_ref, None if collected else self.promised_days(o["delivery_id"]), now, by,
+                            now if collected else None, by if collected else None, self._note(note), now))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return self.fulfilment(order_id)
+
+    def close_fulfilment(self, order_id, status, by, note=None):
+        """dispatched -> delivered, or -> failed (lost, or sent back to us; a note is required)."""
+        if status not in ("delivered", "failed"):
+            raise ValueError(status)
+        by, note = self._who(by, "by"), self._note(note)
+        if status == "failed" and not note:
+            raise OrderError("Say what happened (--note), e.g. 'returned to sender, not collected'.", "note")
+        now = _now()
+        with closing(self._connect()) as db:
+            cur = db.execute("UPDATE fulfilments SET status = ?, delivered_at = ?, closed_by = ?, "
+                             "note = COALESCE(?, note), updated_at = ? WHERE order_id = ? AND status = 'dispatched'",
+                             (status, now if status == "delivered" else None, by, note, now, order_id))
+        if cur.rowcount != 1:
+            f = self.fulfilment(order_id)
+            raise OrderError(f"Order {order_id} is {f['status'] if f else 'not sent yet'}, not on its way.", "order")
+        return self.fulfilment(order_id)
+
+    def fulfilment(self, order_id):
+        with closing(self._connect()) as db:
+            f = db.execute("SELECT * FROM fulfilments WHERE order_id = ?", (order_id,)).fetchone()
+        return dict(f) if f else None
+
+    def fulfilments(self, statuses=None):
+        sql, args = "SELECT * FROM fulfilments", []
+        if statuses:
+            sql += f" WHERE status IN ({','.join('?' * len(statuses))})"; args.extend(statuses)
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(sql + " ORDER BY dispatched_at", args)]
+
+    def paid_orders_not_dispatched(self, older_than_hours=48):
+        """Read-only, for alerts: orders paid that long ago with nothing sent, leaving out fully refunded ones."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=older_than_hours)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(
+                "SELECT p.order_id, p.updated_at AS paid_at, o.delivery_id FROM payments p "
+                "JOIN orders o ON o.order_id = p.order_id "
+                "LEFT JOIN fulfilments f ON f.order_id = p.order_id "
+                "WHERE p.status = 'paid' AND f.order_id IS NULL AND p.updated_at <= ? "
+                "AND p.amount_cents > (SELECT COALESCE(SUM(r.amount_cents), 0) FROM refunds r "
+                "                      WHERE r.payment_id = p.payment_id AND r.status = 'complete') "
+                "ORDER BY p.updated_at", (cutoff.replace("+00:00", "Z"),))]
+
+    # ---- returns ---------------------------------------------------------------------------------
+    # A return is about the piece; any money back is a separate refund (scripts/refund.py, two people).
+
+    def open_return(self, order_id, item_id, reason, by, note=None):
+        by, note = self._who(by, "by"), self._note(note)
+        if reason not in RETURN_REASONS:
+            raise OrderError(f"The reason is one of {', '.join(RETURN_REASONS)}.", "reason")
+        now = _now()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                self._paid_order(db, order_id)
+                if not db.execute("SELECT 1 FROM order_items WHERE order_id = ? AND item_id = ?",
+                                  (order_id, item_id)).fetchone():
+                    raise OrderError(f"{item_id} isn't part of order {order_id}.", "item")
+                if db.execute("SELECT 1 FROM returns WHERE order_id = ? AND item_id = ? AND status <> 'rejected'",
+                              (order_id, item_id)).fetchone():
+                    raise OrderError(f"{item_id} on {order_id} already has a return.", "item")
+                cur = db.execute("INSERT INTO returns (order_id, item_id, reason, note, status, requested_by, "
+                                 "requested_at, updated_at) VALUES (?,?,?,?, 'requested', ?,?,?)",
+                                 (order_id, item_id, reason, note, by, now, now))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return self.get_return(cur.lastrowid)
+
+    def _move_return(self, return_id, from_status, to_status, who_column, at_column, by):
+        r = self.get_return(return_id)
+        if not r:
+            raise OrderError("No such return.", "return")
+        now = _now()
+        with closing(self._connect()) as db:
+            cur = db.execute(f"UPDATE returns SET status = ?, {who_column} = ?, {at_column} = ?, updated_at = ? "
+                             "WHERE return_id = ? AND status = ?", (to_status, by, now, now, return_id, from_status))
+        if cur.rowcount != 1:
+            raise OrderError(f"Return {return_id} is {r['status']}, not {from_status}.", "return")
+        return self.get_return(return_id)
+
+    def receive_return(self, return_id, by):
+        return self._move_return(return_id, "requested", "received", "received_by", "received_at",
+                                 self._who(by, "by"))
+
+    def reject_return(self, return_id, by):
+        return self._move_return(return_id, "requested", "rejected", "decided_by", "decided_at",
+                                 self._who(by, "by"))
+
+    def decide_return(self, return_id, decision, by):
+        """For a received piece: 'restocked' puts it back on sale (its reservation is released in the same
+        transaction), 'written_off' keeps it off sale for good. One named person decides; it is recorded."""
+        if decision not in ("restocked", "written_off"):
+            raise ValueError(decision)
+        by = self._who(by, "by")
+        now = _now()
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                r = db.execute("SELECT * FROM returns WHERE return_id = ?", (return_id,)).fetchone()
+                if not r:
+                    raise OrderError("No such return.", "return")
+                if r["status"] != "received":
+                    raise OrderError(f"Return {return_id} is {r['status']}: only a piece we have received can be "
+                                     "restocked or written off.", "return")
+                db.execute("UPDATE returns SET status = ?, decided_by = ?, decided_at = ?, updated_at = ? "
+                           "WHERE return_id = ?", (decision, by, now, now, return_id))
+                if decision == "restocked":
+                    # The order keeps its line (the sale happened); only the live hold on the piece goes.
+                    db.execute("DELETE FROM reservations WHERE item_id = ? AND order_id = ?",
+                               (r["item_id"], r["order_id"]))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return self.get_return(return_id)
+
+    def get_return(self, return_id):
+        with closing(self._connect()) as db:
+            r = db.execute("SELECT * FROM returns WHERE return_id = ?", (return_id,)).fetchone()
+        return dict(r) if r else None
+
+    def returns(self, order_id=None, statuses=None):
+        sql, args = "SELECT * FROM returns WHERE 1 = 1", []
+        if order_id:
+            sql += " AND order_id = ?"; args.append(order_id)
+        if statuses:
+            sql += f" AND status IN ({','.join('?' * len(statuses))})"; args.extend(statuses)
+        with closing(self._connect()) as db:
+            return [dict(r) for r in db.execute(sql + " ORDER BY return_id", args)]
+
+    def returns_needing_attention(self, not_arrived_days=7):
+        """Read-only, for alerts: pieces received but not decided, and pieces expected back that haven't come."""
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=not_arrived_days)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            undecided = [dict(r) for r in db.execute(
+                "SELECT return_id, order_id, item_id, received_at FROM returns WHERE status = 'received' "
+                "ORDER BY received_at")]
+            not_arrived = [dict(r) for r in db.execute(
+                "SELECT return_id, order_id, item_id, requested_at FROM returns WHERE status = 'requested' "
+                "AND requested_at < ? ORDER BY requested_at", (cutoff.replace("+00:00", "Z"),))]
+        return undecided, not_arrived
 
     def get_public(self, order_id):
         """Order summary without contact details, for the confirmation page."""

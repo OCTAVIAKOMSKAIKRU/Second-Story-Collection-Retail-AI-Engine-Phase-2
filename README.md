@@ -37,11 +37,34 @@ Brand, type and palette follow Kamo's Figma files.
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 .venv/bin/python app.py            # http://127.0.0.1:5000
-.venv/bin/python -m pytest -q      # 108 tests
+.venv/bin/python -m pytest -q      # 172 tests
 .venv/bin/python scripts/events_report.py   # validate, balance and reconcile the event log
 .venv/bin/python scripts/validate_local.py  # one-command check of the whole build (Windows: .venv\Scripts\python)
 PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
 ```
+
+**Shopper sign-in (off by default).** It uses email links, with no passwords. To try it on your own computer, create your untracked `.env` with a freshly generated key; the key is never printed and existing values are kept:
+
+```bash
+python scripts/setup_local_env.py    # Git Bash on Windows: .venv/Scripts/python scripts/setup_local_env.py
+```
+
+`docker compose up` reads `.env` by itself. For `python app.py`, load it first with `set -a; source .env; set +a`. Signed-in sessions end after 30 minutes idle or 12 hours, or after 7 / 30 days with "Keep me signed in".
+Demo mode shows links to whoever asks, so it is for your own computer only. It refuses to start next to live payments. Real emails need Gmail sending and an https `PUBLIC_BASE_URL`. Design: `docs/accounts/ACCOUNTS_DESIGN.md`. Threats and tests: `docs/security/SECURITY_TESTING.md`.
+
+**Shareable local stack (Docker).** Anyone with Docker gets the same shop:
+
+```bash
+docker compose up --build          # http://localhost:5000, demo payments, data kept in a Docker volume
+```
+
+- If Docker Hub rate-limits the pull, add `--build-arg BASE=public.ecr.aws/docker/library/python:3.12-slim`.
+- Optional settings go in an untracked `.env` file next to `docker-compose.yml`. `.env` is never copied into the image.
+- Staff pages (`/ops/...`) answer 404 in the container unless `OPS_KEY` is set. They fail closed, because the container never sees you as "this computer".
+- `docker compose --profile data up -d postgres` starts PostgreSQL 16 for `scripts/pg_rehearsal.py`. The rehearsal needs `psql` on your machine.
+- **Development only:** this is Flask's built-in server, not a production deployment.
+
+Data model, ledger rules and the BigQuery QA checks: `docs/data/ERD.md`.
 
 | Part | Where | Standard |
 |---|---|---|
@@ -54,6 +77,10 @@ PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simu
 | Payments: Ozow (Pay by bank) and Peach Payments (card); paid only on the provider API's confirmation | `store/payments.py`, `docs/payments/PAYMENTS.md` | S2, S7, S12 |
 | Refunds: operator tool, two-person approval, never more than was paid | `scripts/refund.py`, `store/refunds.py` | S3, S7, S12 |
 | Item photos: the team's own only, gated | `static/img/items/README.md` | S13 |
+| Fulfilment and returns: dispatch, delivery, collection, restock or write-off; backup before the tables are added | `scripts/fulfil.py`, `scripts/returns.py`, `docs/fulfilment/FULFILMENT.md` | S3, S6, S10 |
+| Weekly operations report: sales, stock age and sell-through, delivery mix, payment success, funnel; staff page `/ops/report`, Monday email | `store/reporting.py`, `scripts/ops_report.py` | S10 |
+| Shopper sign-in by email link: no passwords, claim rules, bot and abuse limits (off by default) | `store/accounts.py`, `docs/security/SECURITY_TESTING.md` | S6 |
+| Email alerts (Gmail): security, payment risk and data problems; staff setup page `/ops/alerts`; GitHub Actions on failure | `store/alerts.py`, `scripts/alerts_check.py`, `docs/alerts/ALERTS.md` | S4, S6 |
 
 **Not real yet:** the catalogue is synthetic sample data; payment is built for Ozow and Peach Payments but has
 not been run against either sandbox (no merchant account yet; see `docs/payments/PAYMENTS.md`); delivery, grading and warranty facts are drafts awaiting owner confirmation; the returns policy

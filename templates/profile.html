@@ -1,0 +1,93 @@
+{% extends "base.html" %}
+{% block title %}Your pieces · Second Story Collective{% endblock %}
+{% set status_text = {"awaiting_payment": "Awaiting payment", "paid": "Paid", "cancelled": "Cancelled", "fulfilled": "Complete"} %}
+{% set fulfil_text = {"dispatched": "On its way", "delivered": "Delivered", "failed": "Delivery didn't go through: we'll contact you"} %}
+{% block main %}
+<section class="band narrow profile">
+  <h1 class="page-title">Your pieces</h1>
+  {% if signed_in %}
+  <div class="account-bar">
+    <p class="lead profile-lead">Signed in as <strong>{{ signed_in.masked }}</strong>. Your orders follow you to any device you sign in on.</p>
+    <form method="post" action="/account/sign-out"><button class="button button-quiet" type="submit">Sign out</button></form>
+    <form method="post" action="/account/sign-out"><input type="hidden" name="everywhere" value="1"><button class="button button-quiet" type="submit">Sign out everywhere</button></form>
+  </div>
+  {% if unclaimed and signed_in.recent %}
+  <form class="payment-note" method="post" action="/account/claim">
+    <p>{{ unclaimed }} other order{{ 's were' if unclaimed != 1 else ' was' }} placed with your email on another device.</p>
+    <button class="button" type="submit">Add {{ 'them' if unclaimed != 1 else 'it' }} to your account</button>
+  </form>
+  {% elif unclaimed %}
+  <form class="payment-note" method="post" action="/account/link">
+    <p>{{ unclaimed }} other order{{ 's were' if unclaimed != 1 else ' was' }} placed with your email on another device.
+      To add {{ 'them' if unclaimed != 1 else 'it' }}, confirm it's you with a fresh link.</p>
+    <input type="hidden" name="again" value="1">
+    <button class="button" type="submit">Email me a fresh link</button>
+  </form>
+  {% endif %}
+  {% else %}
+  {% if signed_out_idle %}<p class="payment-note" data-signed-out-idle>You were signed out because this browser was left
+    inactive. Your pieces are safe: sign in again any time.</p>{% endif %}
+  <p class="lead profile-lead">What you've saved and ordered on this browser. No account or password: it stays on this device.</p>
+  {% if accounts_on %}<p class="account-offer"><a class="button button-quiet" href="/account/sign-in">Keep them on any device</a> No password: we email you a link.</p>{% endif %}
+  {% endif %}
+
+  <nav class="profile-tabs" aria-label="On this page">
+    <a href="#saved">Saved <span class="tab-count" data-saved-count-inline>0</span></a>
+    <a href="#orders">Orders <span class="tab-count">{{ my_orders|length }}</span></a>
+  </nav>
+
+  <p class="profile-cart" data-profile-cart hidden></p>
+
+  <section id="saved" class="profile-section" aria-labelledby="saved-title">
+    <div class="profile-section-head">
+      <h2 id="saved-title">Saved</h2>
+      <button class="button" type="button" data-add-all hidden></button>
+    </div>
+    <p class="small profile-hint">Every piece is one of a kind. Saving doesn't hold it: whoever checks out first gets it.</p>
+    <div class="saved-grid" data-saved-view aria-live="polite"><p class="empty">Loading your saved pieces…</p></div>
+    <noscript><p>Saved pieces need JavaScript switched on.</p></noscript>
+  </section>
+
+  <section id="orders" class="profile-section" aria-labelledby="orders-title">
+    <div class="profile-section-head"><h2 id="orders-title">Orders</h2></div>
+    {% if my_orders %}
+    <ol class="order-list" data-reveal-group>
+      {% for o in my_orders %}
+      {% set f = fulfil.get(o.order_id) %}
+      <li class="order-card">
+        <div class="order-card-head">
+          <a class="order-card-id" href="{{ url_for('order', order_id=o.order_id) }}">{{ o.order_id }}</a>
+          <span class="chip chip-{{ o.status }}">{{ status_text.get(o.status, o.status|replace('_', ' ')) }}</span>
+        </div>
+        <p class="order-card-meta">{{ o.created_at[:10] }} · {{ o.lines|length }} piece{{ 's' if o.lines|length != 1 }} · <strong>R{{ "{:,}".format(o.total) }}</strong></p>
+        <ul class="order-card-lines">
+          {% for l in o.lines %}<li><a href="{{ url_for('item', item_id=l.item_id) }}">{{ l.title }}</a></li>{% endfor %}
+        </ul>
+        <p class="order-card-next">
+          {% if o.status == "awaiting_payment" and payment_providers and o.order_id not in placed_here %}
+            Awaiting payment, from the browser that placed it. <a href="{{ url_for('order', order_id=o.order_id) }}">View order</a>
+          {% elif o.status == "awaiting_payment" and payment_providers %}
+            <a class="button" href="{{ url_for('order', order_id=o.order_id) }}">Complete payment · R{{ "{:,}".format(o.total) }}</a>
+          {% elif o.status == "awaiting_payment" %}
+            Your pieces are held. Our team will contact you to arrange payment.
+            <a href="{{ url_for('order', order_id=o.order_id) }}">View order</a>
+          {% elif f %}
+            {{ fulfil_text.get(f, f) }}. <a href="{{ url_for('order', order_id=o.order_id) }}">Details</a>
+          {% elif o.status == "paid" %}
+            Paid. We're getting it ready. <a href="{{ url_for('order', order_id=o.order_id) }}">Details</a>
+          {% else %}
+            <a href="{{ url_for('order', order_id=o.order_id) }}">View order</a>
+          {% endif %}
+          {% set wa = whatsapp("Hi Second Story! A question about my order " ~ o.order_id ~ ".") %}
+          {% if wa %}<a class="wa-link" href="{{ wa }}" target="_blank" rel="noopener" data-wa="order">Ask about this order</a>{% endif %}
+        </p>
+      </li>
+      {% endfor %}
+    </ol>
+    {% else %}
+    <p class="empty">No orders from this browser yet. If you ordered on another device, open your order link there{% if accounts_on and not signed_in %}, or sign in{% endif %}.
+      <a href="{{ url_for('shop') }}">Browse the collection</a></p>
+    {% endif %}
+  </section>
+</section>
+{% endblock %}

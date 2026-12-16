@@ -1,11 +1,16 @@
 # Secrets: never commit
 .env
 .env.*
+!.env.example
 
 # Runtime data: orders hold customer contact details; events and run records are regenerated
 data/store.db*
 data/events/
 data/runs/
+data/alerts/
+data/backups/
+data/translate_usage.json*
+data/exports/
 
 # Python
 __pycache__/

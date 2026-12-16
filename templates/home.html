@@ -1,15 +1,119 @@
 {% extends "base.html" %}
 {% block main %}
-<section class="hero">
+{% set live_pay = payment_providers.get('ozow') or payment_providers.get('peach') %}
+{% set demo_pay = payment_providers.get('demo') %}
+<section class="hero" data-surface="dark">
   <div class="hero-circles" aria-hidden="true"><span></span><span></span></div>
   <div class="hero-inner">
-    <h1 class="hero-word">The<br>Second<br>Story</h1>
+    <h1 class="hero-word"><span>The</span><br><span>Second</span><br><span>Story</span></h1>
     <p class="hero-sub">collective</p>
     <p class="hero-line">Every item has a story to tell.</p>
     <p class="hero-copy">Pre-loved home pieces, clothing and appliances, cleaned, checked and graded honestly.
       Every piece is one of a kind: when it's gone, it's gone.</p>
-    <a class="button button-light" href="{{ url_for('shop') }}">Browse the collection</a>
+    <p class="hero-actions">
+      <a class="button button-light" href="{{ url_for('shop') }}">Browse the collection</a>
+      <a class="hero-more" href="#how-it-works">How it works</a>
+    </p>
   </div>
+</section>
+
+{# How a piece reaches you: four steps, each with a small working picture of that moment in the shop.
+   Without JavaScript all four are shown as a plain list; with it, they play one after another. #}
+<section class="band journey-band" id="how-it-works" aria-labelledby="how-title" data-journey>
+  <div class="section-head">
+    <div>
+      <p class="kicker">How it works</p>
+      <h2 id="how-title">From our rail to <em>your door</em></h2>
+    </div>
+    <button class="journey-play" type="button" data-journey-toggle hidden aria-pressed="false">Pause</button>
+  </div>
+
+  <div class="flow-rail">
+  <ol class="flow-steps" data-journey-steps>
+    {% set steps = [("find", "Find it"), ("order", "Order"), ("pay", "Pay"), ("deliver", "Delivered")] %}
+    {% for key, label in steps %}
+    <li class="flow-step" data-step="{{ loop.index0 }}">
+      <button type="button" class="flow-dot" data-journey-go="{{ loop.index0 }}" aria-controls="flow-panel-{{ key }}">
+        <span class="flow-n">{{ loop.index }}</span><span class="flow-label">{{ label }}</span>
+      </button>
+    </li>
+    {% endfor %}
+  </ol>
+  <div class="flow-track" aria-hidden="true"><span class="flow-fill"></span></div>
+  </div>
+
+  <div class="flow-panels">
+    <article class="flow-panel" id="flow-panel-find" data-panel="0">
+      <div class="flow-copy">
+        <p class="flow-kicker">Step 1 · Find it</p>
+        <h3>Every listing names its own <em>marks</em></h3>
+        <p>Browse by category or grade, or ask the assistant. It answers from the listing and our policies, shows what
+          it used, and hands you to a person when it isn't sure.</p>
+        <button class="button button-quiet" type="button" data-assistant-open>Ask the assistant</button>
+      </div>
+      <div class="flow-scene scene-find" aria-hidden="true">
+        <p class="scene-q">Does the microwave have any marks?</p>
+        <p class="scene-a"><span class="scene-typing"><i></i><i></i><i></i></span>
+          <span class="scene-answer">Grade B: minor cosmetic marks on the door. Tested: heats evenly.</span>
+          <span class="scene-chips"><b>Listing</b><b>Grading</b></span></p>
+      </div>
+    </article>
+
+    <article class="flow-panel" id="flow-panel-order" data-panel="1">
+      <div class="flow-copy">
+        <p class="flow-kicker">Step 2 · Order</p>
+        <h3>Placed means <em>held for you</em></h3>
+        <p>Each piece is a single item. When you place your order it is reserved for you at once, and nobody else can
+          buy it, even if two people check out at the same moment. Prices always come from the shop, never the browser.</p>
+      </div>
+      <div class="flow-scene scene-order" aria-hidden="true">
+        <div class="scene-tile"><span class="scene-tile-cat">Appliances</span><span class="scene-tile-name">Microwave</span></div>
+        <span class="scene-stamp">Held for you</span>
+        <span class="scene-other">Someone else: <b>reserved</b></span>
+      </div>
+    </article>
+
+    <article class="flow-panel" id="flow-panel-pay" data-panel="2">
+      <div class="flow-copy">
+        <p class="flow-kicker">Step 3 · Pay</p>
+        {% if live_pay %}
+        <h3>Paid only when <em>the bank says so</em></h3>
+        <p>Pay on the provider's own secure page{% if payment_providers.get('ozow') %}: instant EFT with Ozow{% endif %}{% if payment_providers.get('peach') %}{% if payment_providers.get('ozow') %} or{% else %}:{% endif %} card with Peach Payments{% endif %}.
+          Your order is marked paid only when the provider confirms it to us directly.</p>
+        {% elif demo_pay %}
+        <h3>Paid only when <em>confirmed</em></h3>
+        <p>This demo simulates payment: no money moves. In the live shop the order is marked paid only when the payment
+          provider confirms it to us directly.</p>
+        {% else %}
+        <h3>We'll arrange <em>payment</em> with you</h3>
+        <p>Online payment isn't connected yet. Once your order is placed, our team contacts you to arrange it, and your
+          pieces stay held while we do.</p>
+        {% endif %}
+      </div>
+      <div class="flow-scene scene-pay" aria-hidden="true">
+        <span class="scene-button">{% if live_pay or demo_pay %}Pay securely{% else %}We'll contact you{% endif %}</span>
+        <span class="scene-status"><i class="scene-spin"></i><span class="scene-waiting">Waiting for confirmation</span><span class="scene-done">Confirmed</span></span>
+      </div>
+    </article>
+
+    <article class="flow-panel" id="flow-panel-deliver" data-panel="3">
+      <div class="flow-copy">
+        <p class="flow-kicker">Step 4 · Delivered</p>
+        <h3>Your way, <em>tracked</em></h3>
+        <p>{% for d in store.facts.delivery_options %}{{ d.label }} {% if d.fee_zar %}R{{ d.fee_zar }}{% else %}free{% endif %}{% if not loop.last %} · {% endif %}{% endfor %}.
+          When it's sent, the tracking reference appears on your order page.</p>
+      </div>
+      <div class="flow-scene scene-deliver" aria-hidden="true">
+        <span class="scene-road"><i class="scene-parcel"></i></span>
+        <span class="scene-legs"><b>Sent</b><b>On its way</b><b>Delivered</b></span>
+        <span class="scene-ref">Tracking: PX12345678</span>
+      </div>
+    </article>
+  </div>
+  <p class="journey-cta">
+    <a class="button" href="{{ url_for('shop') }}">Browse the collection</a>
+    <span>Each piece is one of a kind: when it's gone, it's gone.</span>
+  </p>
 </section>
 
 <section class="band">
@@ -17,12 +121,12 @@
     <h2>Newly listed</h2>
     <a href="{{ url_for('shop') }}">See everything</a>
   </div>
-  <div class="grid">
+  <div class="grid" data-reveal-group>
     {% for i in featured %}{% include "_tile.html" %}{% endfor %}
   </div>
 </section>
 
-<section class="band band-soft trust">
+<section class="band band-soft trust" data-reveal-group>
   <div class="trust-item">
     <h3>Graded, not guessed</h3>
     <p>{% for g in store.facts.grades %}<strong>Grade {{ g.grade }} · {{ g.label }}</strong>: {{ g.meaning }} {% endfor %}
@@ -35,6 +139,7 @@
   <div class="trust-item">
     <h3>Ask before you buy</h3>
     <p>Our assistant answers from the listing and our policies, and tells you when it doesn't know.</p>
+    <button class="link-button" type="button" data-assistant-open>Ask a question</button>
   </div>
 </section>
 {% endblock %}
