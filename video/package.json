@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "studio": "remotion studio",
-    "render": "remotion render src/index.ts Demo out/2s-collection-demo.mp4"
+    "render": "remotion render src/index.ts Demo out/2s-collection-demo.mp4",
+    "render:film": "remotion render src/index.ts Film out/2s-collection-film.mp4"
   },
   "dependencies": {
     "@remotion/cli": "4.0.550",

@@ -12,6 +12,17 @@ Cover, the trust problem, the shop, the assistant, checkout and delivery, the le
 privacy, where this stands, end card. Slide and fade transitions alternate. Scene lengths are in the
 `scenes` list at the bottom of the file; copy changes go in each scene.
 
+## Two cuts
+
+| Composition | File | Look |
+|---|---|---|
+| `Demo` | `src/Demo.tsx` | Brand system on linen: labelled "Prototype · sample data", browser frames, slides and fades. For partners and reviewers. |
+| `Film` | `src/Film.tsx` | Product-film cut on a dark ground: one idea per frame, centred type, drawn laptop and phone, cross-fades. No browser address or demo banner on screen. |
+
+The `Film` cut leaves out the "sample data" label, so it must never claim live sales or customers. Its
+phase scene keeps saying "Built and tested. Not yet proven with real shoppers." Keep that line while it
+is true. Its screens (`public/film_*.png`) are the same shop with the demo banner hidden at capture.
+
 ## Run it (Git Bash on Windows)
 
 ```bash
@@ -19,6 +30,7 @@ cd video
 npm install
 npm run studio     # live preview in the browser, scrub the timeline
 npm run render     # writes out/2s-collection-demo.mp4
+npm run render:film   # writes out/2s-collection-film.mp4
 ```
 
 The first render downloads Remotion's own headless Chrome. Fonts load from Google Fonts.
