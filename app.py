@@ -95,6 +95,17 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         g.new_sid = not (len(sid) == 32 and sid.isalnum())
         g.sid = secrets.token_hex(16) if g.new_sid else sid
 
+    def accounts_here():
+        """Accounts for this request. The demo outbox hands a sign-in link to whoever asks, so anyone could sign in
+        as any address: demo mode serves only this computer (is_local, as /ops does), never a shared or hosted
+        server, a LAN, or a request through a proxy. Elsewhere it behaves as if accounts were off."""
+        return accounts is not None and (accounts_mode != "demo" or is_local())
+
+    @app.before_request
+    def demo_accounts_local_only():
+        if request.path.startswith("/account/") and accounts is not None and not accounts_here():
+            abort(404)
+
     def same_origin():
         origin = request.headers.get("Origin")
         return origin is None or origin.rstrip("/") == request.host_url.rstrip("/")
@@ -126,11 +137,11 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         return {"store": store, "availability": orders.availability, "payment_providers": providers,
                 "whatsapp": lambda text="": wa_link(assistant.whatsapp, text),  # None when WhatsApp is off
                 "multilingual": chat_bot.translator is not None,
-                "accounts_on": accounts is not None, "signed_in": current_account(),
+                "accounts_on": accounts_here(), "signed_in": current_account(),
                 "signed_out_idle": g.get("account_expired", False)}
 
     def current_account():
-        if accounts is None:
+        if not accounts_here():
             return None
         if "account" not in g:
             g.account, g.account_expired = accounts.session_state(request.cookies.get(ACCOUNT_COOKIE))
@@ -194,7 +205,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         owner = placed_here or bool(acc and accounts.owns(acc["account_id"], order_id))
         return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]],
                                can_pay=placed_here and o["status"] == "awaiting_payment",  # payment: placing browser only
-                               owner=owner, offer_account=placed_here and accounts is not None and not acc,
+                               owner=owner, offer_account=placed_here and accounts_here() and not acc,
                                fulfilment=orders.fulfilment(order_id) if owner else None)  # tracking: buyer only
 
     @app.get("/profile")

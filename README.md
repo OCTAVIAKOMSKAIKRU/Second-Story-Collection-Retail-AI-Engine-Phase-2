@@ -50,7 +50,7 @@ python scripts/setup_local_env.py    # Git Bash on Windows: .venv/Scripts/python
 ```
 
 `docker compose up` reads `.env` by itself. For `python app.py`, load it first with `set -a; source .env; set +a`. Signed-in sessions end after 30 minutes idle or 12 hours, or after 7 / 30 days with "Keep me signed in".
-Demo mode shows links to whoever asks, so it is for your own computer only. It refuses to start next to live payments. Real emails need Gmail sending and an https `PUBLIC_BASE_URL`. Design: `docs/accounts/ACCOUNTS_DESIGN.md`. Threats and tests: `docs/security/SECURITY_TESTING.md`.
+Demo mode shows links to whoever asks, so it is for your own computer only: it refuses to start next to live payments, and sign-in answers only requests from this computer (`python app.py`). From another device, a hosted server, a proxy or `docker compose` (Docker forwards from its own network address), sign-in behaves as if it were off. Phase 3 test users need the real email mode. Real emails need Gmail sending and an https `PUBLIC_BASE_URL`. Design: `docs/accounts/ACCOUNTS_DESIGN.md`. Threats and tests: `docs/security/SECURITY_TESTING.md`.
 
 **Shareable local stack (Docker).** Anyone with Docker gets the same shop:
 

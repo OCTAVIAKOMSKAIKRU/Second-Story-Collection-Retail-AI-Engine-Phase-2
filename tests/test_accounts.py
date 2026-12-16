@@ -76,6 +76,28 @@ def test_sign_in_stays_off_unless_every_piece_is_safe(tmp_path, notifier, env):
     assert app.test_client().get("/account/sign-in").status_code == 404
 
 
+@pytest.mark.parametrize("environ, headers", [
+    ({"REMOTE_ADDR": "203.0.113.5"}, {}),                              # a hosted or shared server
+    ({"REMOTE_ADDR": "192.168.1.20"}, {}),                             # another computer on the LAN
+    ({"REMOTE_ADDR": "127.0.0.1"}, {"X-Forwarded-For": "203.0.113.5"}),  # through a proxy on this computer
+])
+def test_demo_sign_in_serves_only_this_computer(acc_app, environ, headers):
+    """The demo outbox gives the link to whoever asks, so anyone else could sign in as any address and see that
+    person's orders. Away from this computer, demo accounts behave as if they were off."""
+    victim, other = acc_app.test_client(), acc_app.test_client()
+    oid = place(victim, "victim@example.com")
+    for path in ("/account/sign-in", "/account/outbox", "/account/verify"):
+        assert other.get(path, environ_base=environ, headers=headers).status_code == 404, path
+    for path in ("/account/link", "/account/verify", "/account/claim", "/account/sign-out"):
+        r = other.post(path, environ_base=environ, headers={**ORIGIN, **headers}, data={"email": "victim@example.com"})
+        assert r.status_code == 404, path
+    assert "Keep them on any device" not in other.get("/profile", environ_base=environ, headers=headers).get_data(as_text=True)
+    assert oid not in other.get("/profile", environ_base=environ, headers=headers).get_data(as_text=True)
+    assert outbox_link(other) is None                                   # the refused request queued nothing
+    victim.post("/account/link", headers=ORIGIN, data={"email": "victim@example.com"})
+    assert outbox_link(victim)                                           # on this computer the demo still works
+
+
 # ---- the journey ---------------------------------------------------------------------------------
 
 def test_order_then_one_tap_link_then_any_device(acc_app):
