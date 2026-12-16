@@ -170,7 +170,7 @@ def test_orders_not_dispatched_skips_new_sent_and_refunded_ones(orders, customer
 
 def test_restock_puts_the_piece_back_on_sale(orders, customer):
     oid = paid_order(orders, customer, ["SSC-0005", "SSC-0010"])
-    assert orders.availability("SSC-0005") == "reserved"
+    assert orders.availability("SSC-0005") == "sold"                   # paid: sold, not "payment pending"
     r = orders.open_return(oid, "SSC-0005", "changed_mind", "Kamo")
     with pytest.raises(OrderError, match="only a piece we have received"):
         orders.decide_return(r["return_id"], "restocked", "Thabang")
@@ -178,7 +178,7 @@ def test_restock_puts_the_piece_back_on_sale(orders, customer):
     r = orders.decide_return(r["return_id"], "restocked", "Thabang")
     assert (r["status"], r["decided_by"]) == ("restocked", "Thabang")
     assert orders.availability("SSC-0005") == "available"
-    assert orders.availability("SSC-0010") == "reserved"               # the rest of the order is still held
+    assert orders.availability("SSC-0010") == "sold"                   # the rest of the order is still sold
     assert [line["item_id"] for line in orders.get_public(oid)["lines"]] == ["SSC-0005", "SSC-0010"]  # sale kept
     again = orders.place(["SSC-0005"], "paxi", customer["name"], customer["email"], customer["phone"], True)
     assert again["order_id"] != oid
@@ -191,7 +191,7 @@ def test_write_off_keeps_the_piece_off_sale(orders, customer):
     r = orders.open_return(oid, "SSC-0005", "damaged_in_transit", "Kamo", "glass plate cracked")
     orders.receive_return(r["return_id"], "Kamo")
     assert orders.decide_return(r["return_id"], "written_off", "Thabang")["status"] == "written_off"
-    assert orders.availability("SSC-0005") == "reserved"
+    assert orders.availability("SSC-0005") == "sold"
 
 
 def test_return_refusals(orders, customer):
@@ -332,3 +332,16 @@ def test_unknown_order_errors_say_no_order(orders, customer):
     placed = orders.place(["SSC-0005"], "paxi", customer["name"], customer["email"], customer["phone"], True)
     with pytest.raises(OrderError, match="no confirmed payment"):
         orders.request_refund(placed["order_id"], 0, "changed mind, returned", "Kamo")
+
+
+def test_a_paid_piece_reads_sold_not_payment_pending(app, orders, customer):
+    """A paid order's piece used to read 'reserved: payment is pending', on the page and in the assistant."""
+    bot = app.config["ASSISTANT"]
+    placed = orders.place(["SSC-0005"], "paxi", customer["name"], customer["email"], customer["phone"], True)
+    assert orders.availability("SSC-0005") == "reserved"
+    assert "payment is pending" in bot.answer("is this available", frame="03_Product", product_id="SSC-0005")["reply"]
+    pid = orders.add_payment(placed["order_id"], "demo", "ref-sold", placed["total"] * 100)
+    assert orders.settle(pid, "paid") == "paid"
+    assert orders.availability("SSC-0005") == "sold"
+    reply = bot.answer("is this available", frame="03_Product", product_id="SSC-0005")["reply"]
+    assert "has been sold" in reply and "pending" not in reply

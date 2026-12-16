@@ -185,13 +185,20 @@ class OrderBook:
             return {r["item_id"] for r in db.execute("SELECT item_id FROM reservations")}
 
     def availability(self, item_id):
-        """'available', 'reserved' or 'sold': the catalogue status, overridden by live reservations."""
+        """'available', 'reserved' or 'sold': the catalogue status, overridden by live reservations. A piece held
+        by an order still awaiting payment is 'reserved' (it comes back if that order is cancelled); one held by a
+        paid order is 'sold' (it comes back only through a return that is restocked)."""
         item = self.store.items.get(item_id)
         if item is None:
             return None
         if item["status"] != "available":
             return item["status"]
-        return "reserved" if item_id in self.reserved_ids() else "available"
+        with closing(self._connect()) as db:
+            held = db.execute("SELECT o.status FROM reservations r JOIN orders o ON o.order_id = r.order_id "
+                              "WHERE r.item_id = ?", (item_id,)).fetchone()
+        if held is None:
+            return "available"
+        return "reserved" if held["status"] == "awaiting_payment" else "sold"
 
     def quote(self, item_ids, delivery_id=None):
         """Server-side prices for a cart. Unknown ids are dropped; unavailable ones are listed."""
