@@ -76,8 +76,9 @@ with sources and 2 weak but safe. It never states something the facts file doesn
    training workflow was moved to `actions/upload-artifact` v4 with pinned packages. Training now runs to
    completion (4,000 steps, about 9 s, checked locally on the pinned versions). **16 Dec 2026:** loading
    fails with a clear message if no replacement exists; the Phase 2 answers that contradicted the store
-   facts were closed (see §5); `miniconda.exe` (89 MiB) was removed from the repository (still in old
-   history, see §5).
+   facts were closed (see §5); the model was retrained on the extended training file (see §6);
+   `miniconda.exe` (89 MiB) was removed from the repository. It is still in old git history: removing it
+   there needs a history rewrite and a force push, which needs the owner's approval.
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
@@ -115,4 +116,41 @@ Same 10 questions, real model (TensorFlow 2.15, scratch copy):
 | hello / warranty / collect in Woodstock | ✓ | ✓ in the store facts' words |
 
 0 of 10 wrong (was 4); 3 handoffs. Tests: 126 passed; `validate_local.py` 7 PASS, 1 WARN, 0 FAIL.
-Phase 2 is closed: new answers belong in `data/store_facts.json`, and new topics in Phase 3.
+New answers belong in `data/store_facts.json`. §6 replaced the model; this table is the model before it.
+
+## 6. Phase 2 retrain on the extended training file (16 December)
+
+`data/basic_ecom.json` intents-v3 adds 43 training phrases: wording the old model missed (marks, damage,
+delivery to a named city, card brands, South African greetings) and two topics, `returns` and `stock`, that
+the existing `returns` and `one_of_a_kind` facts answer. It is measured on **30 held-out questions**
+(`tests/phase2_heldout.json`) that are not in the training file; a test fails if any of them is copied in.
+
+Training is not reproducible run to run (tflearn feeds batches through threads; fixing seeds did not change
+that), so each dataset was trained 5 times with the pinned TensorFlow 2.15 on scratch copies:
+
+| Model | Correct of 30, bridge v1 rules | Correct of 30, with the evidence rule | Wrong answers, with it |
+|---|---|---|---|
+| Model in the repo before (v1 phrases) | 22 (2 wrong) | 23 | 0 |
+| Retrained on v2 phrases, 5 runs | 19 every run (2–3 wrong) | 20 every run | 0 |
+| Retrained on v3 phrases, 5 runs | 20–21 (3–5 wrong) | 21–23, median 23 | 0 |
+
+Most wrong answers came from questions with no words for any topic ("what is the weather tomorrow" was
+answered as grading at 0.94–0.99 by every model). Two rules were added to `store/phase2_bridge.py`: the
+model's topic must be backed by at least one of that fact's keywords in the question, and a question about
+one specific order goes to a person. After that, no model gave a wrong answer.
+
+v3 replaced the model files because CI retrains from this file on every push to `main`: a fresh v3 model
+answers 21–23, a v2 one 20. The committed files are run 1 of 5, whose score (23) is the median, so the pick
+does not rest on the best held-out result. `checkpoint` now holds a relative path (it held a path on the
+owner's machine; `main.py` loads the model by name and never reads it).
+
+On the original 10 questions it answers 9 of 10: "do you deliver to Johannesburg" and "any marks?" are now
+answered, and "what is the return policy" now goes to a person. The old model never learned returns, so the
+bridge answered from the fact. v3 learned the topic but scores this wording at 0.55, below the 0.75 bar.
+
+The 43 new phrases are kept out of the Phase 3 assistant's retrieval text (`_meta.phase2_only_patterns`):
+they lengthened the grading document and pushed "Is it refurbished?" below its 0.18 threshold. The shop
+assistant behaves exactly as before.
+
+Re-run the check locally with the Phase 2 packages: `python scripts/phase2_eval.py` (exit code 1 on any wrong
+answer). Tests: 322 passed, 1 skipped.

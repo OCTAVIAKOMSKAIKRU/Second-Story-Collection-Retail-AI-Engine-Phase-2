@@ -1,2 +1,2 @@
-model_checkpoint_path: "C:\\Users\\sendy\\LLM-Handbook\\model.tflearn"
-all_model_checkpoint_paths: "C:\\Users\\sendy\\LLM-Handbook\\model.tflearn"
+model_checkpoint_path: "model.tflearn"
+all_model_checkpoint_paths: "model.tflearn"

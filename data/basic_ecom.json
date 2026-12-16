@@ -1,53 +1,208 @@
 {
-    "_meta": {
-        "dataset": "phase2_intents",
-        "version": "intents-v2",
-        "status": "phase2-closed",
-        "updated": "2026-12-16",
-        "note": "Training data for the Phase 2 TFLearn model (main.py). 'tag' and 'patterns' are frozen: the model in model.tflearn* and data_processed.pickle was trained on exactly these, so changing them means retraining. What the model SAYS comes from data/store_facts.json through 'fact_id' (store/phase2_bridge.py), so it cannot contradict the shop. 'responses' are kept as a readable record, written to agree with the store facts; only the greeting is spoken directly. Phase 3 reuses 'patterns' as retrieval text (store/knowledge.py).",
-        "removed_claims": [
-            "'Standard shipping takes 3-5 days. Free delivery on orders over R1000!' contradicted the delivery options and was never confirmed.",
-            "'We accept secure payments via Peach Payments and Ozow' and 'Visa, Mastercard, or Instant EFT' stated payment as live; it is built but not live.",
-            "'Select Local Pickup at checkout': the option is called 'Woodstock collection'.",
-            "'100% functional', 'sanitized', '20-point inspection': not in the confirmed facts."
-        ]
-    },
-    "users": [
-        {
-            "tag": "greeting",
-            "fact_id": null,
-            "patterns": ["Hi", "Hello", "Hey", "Good day", "Is anyone there?"],
-            "responses": ["Hello! Welcome to Second Story Collective. Every piece here is one of a kind; ask me how we grade, how delivery works, or about a piece you're looking at."]
-        },
-        {
-            "tag": "grading_system",
-            "fact_id": "grading",
-            "patterns": ["What is the condition?", "Is it scratched?", "Grade A vs Grade B", "How is the quality?", "Is it refurbished?"],
-            "responses": ["Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new; Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."]
-        },
-        {
-            "tag": "shipping",
-            "fact_id": "delivery",
-            "patterns": ["Do you ship?", "Delivery options", "PAXI", "Postnet", "The Courier Guy", "How long does it take?"],
-            "responses": ["We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."]
-        },
-        {
-            "tag": "warranty_trust",
-            "fact_id": "warranty",
-            "patterns": ["Is there a warranty?", "What if it breaks?", "Do you offer a guarantee?", "Is it safe to buy used?"],
-            "responses": ["Appliances carry a 6-month technical warranty: if one fails technically in that time, we repair or replace it. Clothing and home pieces are sold as described."]
-        },
-        {
-            "tag": "payment_methods",
-            "fact_id": "payment",
-            "patterns": ["How do I pay?", "Do you take EFT?", "Credit card", "Peach Payments", "Ozow", "Instant EFT"],
-            "responses": ["Online payment isn't live yet. Pay by bank (Ozow) and card (Peach Payments) are being set up; until then an order is saved as 'awaiting payment' and our team contacts you to arrange it."]
-        },
-        {
-            "tag": "location",
-            "fact_id": "collection",
-            "patterns": ["Where are you?", "Cape Town store", "Woodstock", "Can I collect?"],
-            "responses": ["We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."]
-        }
+  "_meta": {
+    "dataset": "phase2_intents",
+    "version": "intents-v3",
+    "status": "phase2-closed (retrained on this file)",
+    "updated": "2026-12-16",
+    "note": "Training data for the Phase 2 TFLearn model (main.py). The model in model.tflearn* and data_processed.pickle is trained on exactly these tags and patterns (tests/test_phase2_bridge.py checks they match), so changing them means retraining: delete data_processed.pickle and run main.py (CI does this on every push to main). What the model SAYS comes from data/store_facts.json through 'fact_id' (store/phase2_bridge.py), so it cannot contradict the shop. 'responses' are a readable record that agrees with the store facts; only the greeting is spoken directly. Phase 3 reuses 'patterns' as retrieval text (store/knowledge.py INTENT_TO_FACT), except those in 'phase2_only_patterns': the v3 additions are kept out of Phase 3 until its retrieval is re-tuned, because they lengthen the fact documents and pushed 'Is it refurbished?' below its threshold. Questions in tests/phase2_heldout.json must never be copied here: they measure the model.",
+    "removed_claims": [
+      "'Standard shipping takes 3-5 days. Free delivery on orders over R1000!' contradicted the delivery options and was never confirmed.",
+      "'We accept secure payments via Peach Payments and Ozow' and 'Visa, Mastercard, or Instant EFT' stated payment as live; it is built but not live.",
+      "'Select Local Pickup at checkout': the option is called 'Woodstock collection'.",
+      "'100% functional', 'sanitized', '20-point inspection': not in the confirmed facts."
+    ],
+    "changes_v3": "Phrases added for the v2 model's real misses (marks, damage, delivery to a city, card) and two new topics, returns and stock, answered by the existing returns and one_of_a_kind facts.",
+    "phase2_only_patterns": [
+      "Good morning",
+      "Good afternoon",
+      "Howzit",
+      "Sawubona",
+      "Molo",
+      "Dumela",
+      "Are there marks on it?",
+      "Is it damaged?",
+      "Any dents?",
+      "Any wear and tear?",
+      "What does Grade A mean?",
+      "Is it in good condition?",
+      "How much is the courier?",
+      "Delivery fee",
+      "Do you deliver to Durban?",
+      "Can you send it to Pretoria?",
+      "Do you deliver nationwide?",
+      "When will it arrive?",
+      "What if it stops working?",
+      "What if it is faulty?",
+      "Can you repair it?",
+      "Will you replace it if it fails?",
+      "Do you take Visa?",
+      "Mastercard",
+      "Debit card",
+      "How do I pay for my order?",
+      "Can I pay online?",
+      "Where are you located?",
+      "What is your address?",
+      "Can I pick it up?",
+      "Can I visit the shop?",
+      "Can I return it?",
+      "I want a refund",
+      "Can I exchange it?",
+      "I changed my mind",
+      "Can I get my money back?",
+      "How do returns work?",
+      "Is it in stock?",
+      "Do you have another one?",
+      "Is it sold out?",
+      "Do you have it in a different size?",
+      "Is it reserved?",
+      "Will you restock it?"
     ]
+  },
+  "users": [
+    {
+      "tag": "greeting",
+      "fact_id": null,
+      "patterns": [
+        "Hi",
+        "Hello",
+        "Hey",
+        "Good day",
+        "Is anyone there?",
+        "Good morning",
+        "Good afternoon",
+        "Howzit",
+        "Sawubona",
+        "Molo",
+        "Dumela"
+      ],
+      "responses": [
+        "Hello! Welcome to Second Story Collective. Every piece here is one of a kind; ask me how we grade, how delivery works, or about a piece you're looking at."
+      ]
+    },
+    {
+      "tag": "grading_system",
+      "fact_id": "grading",
+      "patterns": [
+        "What is the condition?",
+        "Is it scratched?",
+        "Grade A vs Grade B",
+        "How is the quality?",
+        "Is it refurbished?",
+        "Are there marks on it?",
+        "Is it damaged?",
+        "Any dents?",
+        "Any wear and tear?",
+        "What does Grade A mean?",
+        "Is it in good condition?"
+      ],
+      "responses": [
+        "Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new; Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."
+      ]
+    },
+    {
+      "tag": "shipping",
+      "fact_id": "delivery",
+      "patterns": [
+        "Do you ship?",
+        "Delivery options",
+        "PAXI",
+        "Postnet",
+        "The Courier Guy",
+        "How long does it take?",
+        "How much is the courier?",
+        "Delivery fee",
+        "Do you deliver to Durban?",
+        "Can you send it to Pretoria?",
+        "Do you deliver nationwide?",
+        "When will it arrive?"
+      ],
+      "responses": [
+        "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."
+      ]
+    },
+    {
+      "tag": "warranty_trust",
+      "fact_id": "warranty",
+      "patterns": [
+        "Is there a warranty?",
+        "What if it breaks?",
+        "Do you offer a guarantee?",
+        "Is it safe to buy used?",
+        "What if it stops working?",
+        "What if it is faulty?",
+        "Can you repair it?",
+        "Will you replace it if it fails?"
+      ],
+      "responses": [
+        "Appliances carry a 6-month technical warranty: if one fails technically in that time, we repair or replace it. Clothing and home pieces are sold as described."
+      ]
+    },
+    {
+      "tag": "payment_methods",
+      "fact_id": "payment",
+      "patterns": [
+        "How do I pay?",
+        "Do you take EFT?",
+        "Credit card",
+        "Peach Payments",
+        "Ozow",
+        "Instant EFT",
+        "Do you take Visa?",
+        "Mastercard",
+        "Debit card",
+        "How do I pay for my order?",
+        "Can I pay online?"
+      ],
+      "responses": [
+        "Online payment isn't live yet. Pay by bank (Ozow) and card (Peach Payments) are being set up; until then an order is saved as 'awaiting payment' and our team contacts you to arrange it."
+      ]
+    },
+    {
+      "tag": "location",
+      "fact_id": "collection",
+      "patterns": [
+        "Where are you?",
+        "Cape Town store",
+        "Woodstock",
+        "Can I collect?",
+        "Where are you located?",
+        "What is your address?",
+        "Can I pick it up?",
+        "Can I visit the shop?"
+      ],
+      "responses": [
+        "We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."
+      ]
+    },
+    {
+      "tag": "returns",
+      "fact_id": "returns",
+      "patterns": [
+        "Can I return it?",
+        "I want a refund",
+        "Can I exchange it?",
+        "I changed my mind",
+        "Can I get my money back?",
+        "How do returns work?"
+      ],
+      "responses": [
+        "Our returns policy hasn't been published yet, so I won't guess. Please ask our team directly and they'll help."
+      ]
+    },
+    {
+      "tag": "stock",
+      "fact_id": "one_of_a_kind",
+      "patterns": [
+        "Is it in stock?",
+        "Do you have another one?",
+        "Is it sold out?",
+        "Do you have it in a different size?",
+        "Is it reserved?",
+        "Will you restock it?"
+      ],
+      "responses": [
+        "Every piece is a single item: when it's sold, it's gone. If something shows as reserved, someone has ordered it."
+      ]
+    }
+  ]
 }

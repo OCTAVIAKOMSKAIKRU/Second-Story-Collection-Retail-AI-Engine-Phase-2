@@ -8,7 +8,10 @@ Phase 3 shop cannot contradict each other. Before answering, three guardrails ru
 2. Agreement: if the question's own words point to a different topic from the model's guess (or to
    a topic the model never learned, such as returns), the guess is not used. A topic the model never
    learned is answered from its fact; a disagreement is handed to a person.
-3. Honesty: facts that aren't live or published (payment, returns) say so, because their answers in
+3. Evidence: the model's topic must be backed by at least one of that fact's keywords in the question,
+   because a bag-of-words model is confidently wrong on questions it has no words for. Questions about
+   one specific order go to a person, since Phase 2 cannot look orders up.
+4. Honesty: facts that aren't live or published (payment, returns) say so, because their answers in
    store_facts.json say so. No placeholder links: the WhatsApp link appears only when WHATSAPP_NUMBER
    is set.
 
@@ -23,6 +26,8 @@ from store.catalog import FACTS_PATH, ROOT
 INTENTS_PATH = os.path.join(ROOT, "data", "basic_ecom.json")
 CONFIDENCE = 0.75  # Phase 2's own threshold, kept
 _WORD = re.compile(r"[a-z0-9]+")
+# A question about one order needs a person (Phase 2 can't look orders up): "SS-1A2B", "order number".
+_ORDER = re.compile(r"\bss-[0-9a-f]+\b|\border\s+(number|no|status)\b|\bmy\s+order\b", re.I)
 # Words too common to signal a topic on their own.
 _WEAK = {"how", "long", "used", "store", "shop", "send", "safe", "trust", "good", "two", "same", "more",
          "another", "available", "cost", "days", "address", "visit", "walk", "change", "back",
@@ -67,6 +72,8 @@ class Phase2Answers:
 
     def answer(self, query, tag, confidence, frame_id="01_Home", product_meta=None):
         """Turn the classifier's (tag, confidence) into a reply that the store facts support."""
+        if _ORDER.search(str(query)):
+            return self.handoff("question about a specific order")
         words = _words(query)
         topics = {fid: hits for fid, kw in self.keywords.items() if (hits := _match(words, kw))}
         intent = self.intents.get(tag) or {}
@@ -87,6 +94,8 @@ class Phase2Answers:
 
         if predicted is None or predicted not in self.facts:
             return self.handoff("intent has no fact")
+        if not topics:  # nothing in the question supports the guess ("what is the weather tomorrow")
+            return self.handoff(f"no words in the question support {predicted}")
         if topics and predicted not in topics:
             return self.handoff(f"question is about {sorted(topics)}, model said {predicted}")
 
