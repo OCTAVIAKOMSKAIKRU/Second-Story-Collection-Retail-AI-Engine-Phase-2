@@ -127,7 +127,7 @@ Why `customer_key` and `email_key` are the same function: when accounts arrive, 
 ## 5. Across products (proposed, consent first)
 Each product keeps its own identity and its own data (group rules 6–8). Products are **not** joinable by default:
 
-- Each product hashes emails with **its own secret**. The shop uses `PII_HASH_KEY`; Finance would use a different one. The same person therefore gets unrelated keys in each product, and BigQuery cannot join them, even if both datasets sit in one project.
+- Each product hashes emails with **its own secret**. The shop uses `PII_HASH_KEY`; Just like our Finance Product would use a different one. The same person therefore gets unrelated keys in each product, and BigQuery cannot join them, even if both datasets sit in one project.
 - A link between products exists only as a **consent grant**. It is created when the customer asks for it inside the product that holds the data. It covers one narrow purpose (for example, "send my affordability figure to Home Discovery"), and the customer can revoke it.
 - What crosses is the **result** the purpose needs, stored with its assumptions and calculation date (for example, one monthly affordability figure). It is never raw rows, a ledger or an email address.
 
