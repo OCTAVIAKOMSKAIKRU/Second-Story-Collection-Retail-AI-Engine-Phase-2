@@ -121,11 +121,28 @@ def test_dispatch_refusals(orders, customer):
 
 
 def test_woodstock_collection_is_recorded_as_collected(orders, customer):
-    oid = paid_order(orders, customer, delivery="woodstock")
+    # Woodstock collection is retired (2026-12-16) but orders placed with it must still be closed properly.
+    oid = paid_order(orders, customer, delivery="cpt_drop")
+    with sqlite3.connect(orders.db_path) as db:
+        db.execute("UPDATE orders SET delivery_id = 'woodstock' WHERE order_id = ?", (oid,))
     with pytest.raises(OrderError, match="collected"):
         orders.dispatch(oid, "Kamo", "whatsapp")
     f = orders.dispatch(oid, "Thabang", None, collected=True)
     assert (f["status"], f["address_arranged"], f["promised_days"]) == ("delivered", "collection", None)
+
+
+def test_cape_town_hand_delivery_is_sent_then_delivered_within_its_promise(orders, customer):
+    oid = paid_order(orders, customer, delivery="cpt_drop")
+    with pytest.raises(OrderError, match="use 'dispatch'"):
+        orders.dispatch(oid, "Kamo", None, collected=True)
+    f = orders.dispatch(oid, "Kamo", "whatsapp")
+    assert (f["status"], f["promised_days"]) == ("dispatched", 7)
+
+
+def test_a_retired_option_cant_be_chosen_for_a_new_order(orders, customer):
+    with pytest.raises(OrderError, match="delivery option"):
+        orders.place(["SSC-0005"], "woodstock", customer["name"], customer["email"], customer["phone"], True)
+    assert orders.quote(["SSC-0005"], "woodstock")["delivery_id"] is None
 
 
 def test_failed_delivery_needs_a_note(orders, customer):

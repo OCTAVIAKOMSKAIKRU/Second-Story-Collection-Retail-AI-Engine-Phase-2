@@ -238,6 +238,8 @@ def build(store, db_path, events_dir, start, end, now=None):
     delivery = []
     mix = Counter(o["delivery_id"] for o in sold_orders)
     for d_id, d in store.delivery.items():
+        if d_id not in store.delivery_offered and not mix.get(d_id):
+            continue  # a retired option shows only in weeks that still have its orders
         delivery.append({"id": d_id, "label": d["label"], "orders": mix.get(d_id, 0),
                          "fees_zar": sum(o["delivery_fee"] for o in sold_orders if o["delivery_id"] == d_id),
                          "share": _share(mix.get(d_id, 0), len(sold_orders))})

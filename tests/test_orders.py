@@ -66,6 +66,6 @@ def test_unknown_items_and_delivery_are_refused(book, customer):
 
 def test_quote_ignores_unknown_ids_and_flags_reserved(book, customer):
     place(book, ["SSC-0006"], customer)
-    q = book.quote(["SSC-0006", "SSC-0010", "bogus"], "woodstock")
+    q = book.quote(["SSC-0006", "SSC-0010", "bogus"], "cpt_drop")
     assert [l["item_id"] for l in q["lines"]] == ["SSC-0010"]
     assert q["unavailable"] == ["SSC-0006"] and q["delivery_fee"] == 0 and q["total"] == 260

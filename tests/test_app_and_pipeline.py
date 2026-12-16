@@ -56,7 +56,7 @@ def test_full_purchase_and_double_sale_over_http(client, customer):
 
 
 def test_client_price_is_ignored(client, customer):
-    r = client.post("/api/orders", json={"items": ["SSC-0004"], "delivery_id": "woodstock", "total": 1,
+    r = client.post("/api/orders", json={"items": ["SSC-0004"], "delivery_id": "cpt_drop", "total": 1,
                                          "price_zar": 1, **customer})
     assert r.get_json()["total"] == 540
 
@@ -98,7 +98,7 @@ def test_report_balances_reconciles_and_links_questions_to_orders(app, client, c
     client.post("/chat", json={"message": "Is it scratched?", "frame": "03_Product", "product_id": "SSC-0012"})
     client.post("/chat", json={"message": "Do you sell car tires?"})
     client.post("/api/events", json={"event_type": "add_to_cart", "frame": "03_Product", "item_id": "SSC-0012"})
-    client.post("/api/orders", json={"items": ["SSC-0012"], "delivery_id": "woodstock", **customer})
+    client.post("/api/orders", json={"items": ["SSC-0012"], "delivery_id": "cpt_drop", **customer})
 
     events_dir = app.config["TMP"] / "events"
     log_file = sorted(events_dir.glob("*.jsonl"))[0]

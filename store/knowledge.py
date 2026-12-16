@@ -32,7 +32,9 @@ ITEM_MIN_SCORE = 0.13   # an item match must be at least this strong to be sugge
 MAX_ITEMS = 3
 ITEM_STRONG = 0.25      # an item match this strong means the question is about that piece, not a browse
 # Condition words shoppers use that the grading fact's keywords don't cover ("does it work?", "is it new?").
-CONDITION_EXTRA = "work working works tested test new old function functional condition wear worn stain"
+CONDITION_EXTRA = ("work working works tested test new old function functional condition wear worn stain flaw "
+                   "defect fault chip crack tear hole clean smell fade scuff mark pilling broken")
+NEW_QUESTION = re.compile(r"\b(brand[- ]new|new|unused|never used)\b", re.I)
 
 # Phase 2 intent tags mapped to the fact that now answers them. Their training patterns are
 # reused as extra retrieval text, so the work that went into them is kept.
@@ -142,7 +144,7 @@ class Assistant:
 
     def _handoff(self, confidence, message="", product=None):
         if self.whatsapp:
-            reply = (f"I'm not sure, and I'd rather not guess. Our Woodstock team can help on WhatsApp: "
+            reply = (f"I'm not sure, and I'd rather not guess. Our team can help on WhatsApp: "
                      f"https://wa.me/{self.whatsapp}")
         else:
             reply = "I'm not sure, and I'd rather not guess. Please ask our team directly; they'll help."
@@ -160,6 +162,17 @@ class Assistant:
     def _tool(self, found, confidence=1.0):
         reply, sources, items = found
         return self._result(reply, sources, confidence, items=[self._item_summary(i) for i in items])
+
+    def _condition_reply(self, item, message, lead):
+        """The piece's own condition notes first, then its grade. Answers "is it new?" directly."""
+        g = self.store.grades[item["grade"]]
+        opening = "No, it's pre-loved. " if NEW_QUESTION.search(message) else ""
+        meaning = g["meaning"][:1].lower() + g["meaning"][1:]
+        reply = (f"{opening}{lead} {item['title']} is Grade {item['grade']} ({g['label']}). "
+                 f"What we noted on this piece: {item['condition_notes']} Grade {item['grade']} means {meaning}")
+        if item["category"] == "Appliances":
+            reply += " It's tested before listing and carries our 6-month technical warranty."
+        return reply
 
     def _named_item(self, message, top_item):
         """The catalogue piece the question names, if any: a good match that shares a word with its title."""
@@ -200,6 +213,15 @@ class Assistant:
         if found:
             return self._tool(found)
 
+        # On a product page, a question made mostly of condition words ("any flaws?", "is it clean?") is about
+        # this piece even when no listing shares its words. "Do you sell new phones?" is not: most of it isn't
+        # about condition.
+        words = tokens(message)
+        mostly_condition = bool(words) and 2 * len(self.condition_terms & set(words)) > len(set(words))
+        if product is not None and other_named is None and mostly_condition:
+            return self._result(self._condition_reply(product, message, "This"),
+                                [f"item:{product['id']}", "fact:grading"], max(top_item[1], top_fact[1], ITEM_MIN_SCORE))
+
         if not hits:
             return self._handoff(0.0, shown_question or message, product)
         best_kind, best_id, best_score = hits[0]
@@ -217,16 +239,20 @@ class Assistant:
                                 or about_page_item))
         if (grading_hit and (product or product_meta)) or about_this_item:
             if product:
-                g = self.store.grades[product["grade"]]
-                reply = (f"This {product['title']} is Grade {product['grade']} ({g['label']}): "
-                         f"{product['condition_notes']} {g['meaning']}")
                 confidence = top_item[1] if top_item[0] == product["id"] else top_fact[1]
-                return self._result(reply, [f"item:{product['id']}", "fact:grading"], max(confidence, top_fact[1]))
+                return self._result(self._condition_reply(product, message, "This"),
+                                    [f"item:{product['id']}", "fact:grading"], max(confidence, top_fact[1]))
             name, grade = product_meta.get("name"), product_meta.get("grade")
             g = self.store.grades.get(grade)
             if name and g:
                 reply = f"This {name} is Grade {grade} ({g['label']}). {g['meaning']}"
                 return self._result(reply, ["fact:grading"], top_fact[1])
+
+        # A condition question that names another piece ("is the chair scratched?" on the coat page) is
+        # answered about that piece, from its own listing.
+        if other_named and self.condition_terms & set(tokens(message)):
+            return self._result(self._condition_reply(other_named, message, "The"),
+                                [f"item:{other_named['id']}", "fact:grading"], max(named_score, top_fact[1]))
 
         if best_kind == "item" and item_hits and about_page_item and best_id != product["id"]:
             # A vague question on a product page matched some other listing: don't answer about the wrong piece.

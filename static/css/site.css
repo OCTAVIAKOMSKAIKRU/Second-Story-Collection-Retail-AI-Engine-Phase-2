@@ -22,6 +22,9 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
+/* Short pages (an empty cart) keep the footer at the bottom of the screen, not floating mid-page. */
+body { min-height: 100vh; display: flex; flex-direction: column; }
+#main { flex: 1 0 auto; }
 body { margin: 0; background: var(--paper); color: var(--ink); font: 400 17px/1.6 var(--text); font-variant-numeric: lining-nums tabular-nums; }
 img { max-width: 100%; }
 a { color: inherit; text-underline-offset: 3px; }
@@ -46,6 +49,8 @@ nav a[aria-current="page"], nav a:hover { border-bottom-color: var(--ink); color
 
 .site-footer { background: var(--ink); color: var(--linen); margin-top: 4rem; padding: 3rem max(1.5rem, calc((100% - var(--wrap)) / 2 + 1.5rem)); display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .site-footer > * { max-width: var(--wrap); }
+/* Room under the last footer line so the floating assistant button never sits on top of it. */
+.site-footer { padding-bottom: calc(3rem + 4.5rem); }
 .site-footer p { margin: .2rem 0; }
 .footer-word { font: 400 1.6rem/1 var(--display); letter-spacing: .14em; }
 .footer-small { grid-column: 1 / -1; font-size: .8rem; opacity: .75; }

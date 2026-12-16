@@ -251,7 +251,9 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
 
     def deliver_link(email, token):
         if accounts_mode == "demo":
-            outbox.send(session_id(), email, "/account/verify?t=" + token)  # relative: no Host header in links
+            # Relative (no Host header in links). The token sits after "#", which browsers never send to a
+            # server, so it can't appear in access logs, proxies or Referer headers.
+            outbox.send(session_id(), email, "/account/verify#t=" + token)
         elif link_sender is not None:
             link_sender(email, token)
         else:
@@ -263,7 +265,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
             m["Subject"], m["To"] = "Your Second Story sign-in link", email
             m["From"] = formataddr(("Second Story Collective", cfg.sender))
             m.set_content("Open this link to keep your pieces and orders on any device. It works once, for 15 "
-                          f"minutes:\n\n{cfg.base_url}/account/verify?t={token}\n\nDidn't ask for it? Ignore this "
+                          f"minutes:\n\n{cfg.base_url}/account/verify#t={token}\n\nDidn't ask for it? Ignore this "
                           "email: nothing happens unless the link is opened.")
             try:
                 smtp_send(cfg, m)
@@ -310,8 +312,12 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
     def account_verify():
         if accounts is None:
             abort(404)
-        token = request.args.get("t", "")
         # Opening the link only shows a button: email scanners that pre-open links must not use them up.
+        # New links carry the token after "#": the server never sees it here, and site.js moves it into the
+        # form. Links sent before that change used "?t=" and still work until they expire (15 minutes).
+        if "t" not in request.args:
+            return accounts_page("confirm", token="")
+        token = request.args.get("t", "")
         return accounts_page("confirm" if accounts.link_valid(token) else "expired", token=token)
 
     @app.post("/account/verify")
