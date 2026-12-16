@@ -4,8 +4,6 @@ Status, 2026-12-15:
 - **Built:** the shop tables, keys and checks.
 - **Loaded on GCP:** synthetic data only (section 6).
 - **Proposed:** the accounts layer and the consent-only link between products. These are marked *proposed* and need the decisions in `docs/accounts/ACCOUNTS_DESIGN.md` section 9.
-- **Not covered:** Home Discovery. That repo was not inspected in this session.
-- **Finance:** shown from its code at commit `5141425`.
 
 ## 1. The story in one paragraph
 Every Second Story product is a ledger. Something enters (a visit, a piece, a rand, a bank line). It moves through states, and it has to balance at the end.
