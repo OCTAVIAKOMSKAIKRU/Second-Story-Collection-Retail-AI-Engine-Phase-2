@@ -14,10 +14,19 @@ import tensorflow as tf
 import tensorflow.python.util as tf_util
 try:
     from tensorflow.python.util import nest
-    # Map the old 'is_sequence' to the modern equivalent
+    # Map the old 'is_sequence' (removed from TensorFlow, still imported by tflearn) to the modern
+    # equivalent. TensorFlow 2.15, the version this project pins, calls it tf.nest.is_nested.
     if not hasattr(nest, 'is_sequence'):
-        nest.is_sequence = tf.nest.is_nested_iterable if hasattr(tf.nest, 'is_nested_iterable') else tf.nest.is_structure
-except (ImportError, AttributeError):
+        for _name in ('is_nested', 'is_nested_iterable', 'is_structure'):
+            if hasattr(tf.nest, _name):
+                nest.is_sequence = getattr(tf.nest, _name)
+                break
+        else:
+            raise ImportError("tflearn needs tensorflow.python.util.nest.is_sequence, and this TensorFlow "
+                              "has no replacement for it; install tensorflow==2.15.0")
+except ImportError as e:
+    if 'tflearn needs' in str(e):
+        raise  # say clearly why tflearn can't load, instead of failing later on an obscure import
     pass
 
 # Patch for NumPy 2.x compatibility

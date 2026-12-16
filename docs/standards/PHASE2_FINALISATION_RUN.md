@@ -36,8 +36,14 @@ afterwards and are unchanged.
 neither; the function is `tf.nest.is_nested`. The bare `except` swallows the `AttributeError`, so
 `import tflearn` then fails with `cannot import name 'is_sequence'`. The never-run CI workflow
 (`.github/workflows/main.yml`) would hit the same failure. The fix is one line (`tf.nest.is_nested`).
-It was applied to the scratch copy only, to see what the trained model answers. **The repository's
-`main.py` is unchanged** until you decide.
+It was applied to a scratch copy first, to see what the trained model answers.
+
+**Fixed on 16 December 2026** (you chose to keep Phase 2 running). `main.py` now uses `tf.nest.is_nested`,
+falling back to the two older names. If none exists it stops with a clear message naming the
+TensorFlow version to install, where before it failed silently and then crashed further on.
+Verified with TensorFlow 2.15.0 and tflearn 0.5.0 on Python 3.11. The repository's `main.py` imports,
+the model loads in about 2.5 s, and it answers the 10 questions of §3 with the same intents. Model
+files and `market_intelligence.csv` were unchanged afterwards (checksums).
 
 **Finding 2: NLTK 3.10's downloader refuses to fetch `punkt` here.** It reports a "Security Violation".
 The data was fetched from the official `nltk/nltk_data` repository instead. On a normal machine the
@@ -66,8 +72,9 @@ with sources and 2 weak but safe. It never states something the facts file doesn
 
 ## 4. Open items from this run
 
-1. Phase 2 `main.py` one-line fix (Finding 1): apply it, or formally retire `main.py` and its model
-   files, and remove `miniconda.exe` (89 MiB) from the repository. Your call.
+1. ~~Phase 2 `main.py` fix (Finding 1)~~: done 16 December. Still open: `miniconda.exe` (89 MiB) in
+   the repository, and the Phase 2 answers in `data/basic_ecom.json` that contradict the store facts
+   (§3: card payment stated as live, "free delivery over R1000", placeholder WhatsApp number).
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
