@@ -72,12 +72,43 @@ with sources and 2 weak but safe. It never states something the facts file doesn
 
 ## 4. Open items from this run
 
-1. ~~Phase 2 `main.py` fix (Finding 1)~~: done 16 December. Still open: `miniconda.exe` (89 MiB) in
-   the repository, and the Phase 2 answers in `data/basic_ecom.json` that contradict the store facts
-   (§3: card payment stated as live, "free delivery over R1000", placeholder WhatsApp number).
+1. ~~Phase 2 `main.py` fix (Finding 1)~~: done 16 December. ~~Phase 2 answers that contradict the
+   store facts~~: closed 16 December, see §5. Still open: `miniconda.exe` (89 MiB) in the repository.
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
    separate task.
 3. Rand formatting: the cart shows "R1 430" (browser locale) and the order page "R1,550" (server).
    Pick one.
+
+## 5. Phase 2 close-out: answers (16 December)
+
+The model was **not retrained**: its tags, training phrases, vocabulary and weights are unchanged
+(the test suite checks the phrases against `data_processed.pickle`, and the model files' checksums
+were the same before and after the run). What changed is what it is allowed to say:
+
+- `data/basic_ecom.json` (intents-v2): each intent names the store fact it answers (`fact_id`, the same
+  mapping the Phase 3 assistant uses). The removed claims are listed in its `_meta`.
+- `store/phase2_bridge.py`: the model picks a topic, and the reply is that fact from
+  `data/store_facts.json`, so Phase 2 and the shop cannot disagree. Guardrails, in order: a topic the
+  model never learned (returns, stock) is answered from its fact; below 0.75 confidence, a person
+  answers; a greeting that carries a question is handed over; if the question's own words point to a
+  different topic from the model's guess, a person answers. On a product page, grading uses the grade
+  definitions. The WhatsApp link appears only when `WHATSAPP_NUMBER` is set.
+- `main.py`: `get_response` returns the bridge's reply; the query log removes emails and phone and card
+  numbers before writing.
+
+Same 10 questions, real model (TensorFlow 2.15, scratch copy):
+
+| Question | Before | After |
+|---|---|---|
+| how much is delivery | "free over R1000" ✗ | PAXI R60 / Postnet R100 / Courier Guy R120 / Woodstock free ✓ |
+| can I pay with card | stated as live ✗ | "isn't connected yet" ✓ |
+| does the microwave have any marks? | shipping answer ✗ | hands off ✓ (question and model disagree) |
+| what is the return policy | grading answer ✗ | "not published yet, won't guess" ✓ |
+| what does grade B mean | "sanitized, tested" | Grade B (Good) definition ✓ |
+| do you deliver to Johannesburg / car tires | placeholder link | hands off, no placeholder ✓ |
+| hello / warranty / collect in Woodstock | ✓ | ✓ in the store facts' words |
+
+0 of 10 wrong (was 4); 3 handoffs. Tests: 126 passed; `validate_local.py` 7 PASS, 1 WARN, 0 FAIL.
+Phase 2 is closed: new answers belong in `data/store_facts.json`, and new topics in Phase 3.

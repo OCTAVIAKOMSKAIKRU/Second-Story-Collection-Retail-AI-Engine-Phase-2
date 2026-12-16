@@ -1,34 +1,53 @@
 {
+    "_meta": {
+        "dataset": "phase2_intents",
+        "version": "intents-v2",
+        "status": "phase2-closed",
+        "updated": "2026-12-16",
+        "note": "Training data for the Phase 2 TFLearn model (main.py). 'tag' and 'patterns' are frozen: the model in model.tflearn* and data_processed.pickle was trained on exactly these, so changing them means retraining. What the model SAYS comes from data/store_facts.json through 'fact_id' (store/phase2_bridge.py), so it cannot contradict the shop. 'responses' are kept as a readable record, written to agree with the store facts; only the greeting is spoken directly. Phase 3 reuses 'patterns' as retrieval text (store/knowledge.py).",
+        "removed_claims": [
+            "'Standard shipping takes 3-5 days. Free delivery on orders over R1000!' contradicted the delivery options and was never confirmed.",
+            "'We accept secure payments via Peach Payments and Ozow' and 'Visa, Mastercard, or Instant EFT' stated payment as live; it is built but not live.",
+            "'Select Local Pickup at checkout': the option is called 'Woodstock collection'.",
+            "'100% functional', 'sanitized', '20-point inspection': not in the confirmed facts."
+        ]
+    },
     "users": [
         {
             "tag": "greeting",
+            "fact_id": null,
             "patterns": ["Hi", "Hello", "Hey", "Good day", "Is anyone there?"],
-            "responses": ["Hello! Welcome to Second Story. Ready to find some quality refurbished gems?", "Hi! Looking for home essentials today?", "Hey there! How can I help you navigate our collection?"]
+            "responses": ["Hello! Welcome to Second Story Collective. Every piece here is one of a kind; ask me how we grade, how delivery works, or about a piece you're looking at."]
         },
         {
             "tag": "grading_system",
+            "fact_id": "grading",
             "patterns": ["What is the condition?", "Is it scratched?", "Grade A vs Grade B", "How is the quality?", "Is it refurbished?"],
-            "responses": ["Our 'Pristine' (Grade A) items are like-new. 'Good' (Grade B) items have minor cosmetic wear but are 100% functional and sanitized.", "All items are deep-cleaned and technically tested. Grade A is near-perfect, Grade B is budget-friendly with slight marks."]
+            "responses": ["Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new; Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."]
         },
         {
             "tag": "shipping",
+            "fact_id": "delivery",
             "patterns": ["Do you ship?", "Delivery options", "PAXI", "Postnet", "The Courier Guy", "How long does it take?"],
-            "responses": ["We ship nationwide! Options: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days), or Door-to-Door via The Courier Guy (R120).", "Standard shipping takes 3-5 days. Free delivery on orders over R1000!"]
+            "responses": ["We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."]
         },
         {
             "tag": "warranty_trust",
+            "fact_id": "warranty",
             "patterns": ["Is there a warranty?", "What if it breaks?", "Do you offer a guarantee?", "Is it safe to buy used?"],
-            "responses": ["Peace of mind included! We offer a 6-month technical warranty on all appliances.", "Every item passes a 20-point inspection. If it fails technically within 6 months, we repair or replace it."]
+            "responses": ["Appliances carry a 6-month technical warranty: if one fails technically in that time, we repair or replace it. Clothing and home pieces are sold as described."]
         },
         {
             "tag": "payment_methods",
+            "fact_id": "payment",
             "patterns": ["How do I pay?", "Do you take EFT?", "Credit card", "Peach Payments", "Ozow", "Instant EFT"],
-            "responses": ["We accept secure payments via Peach Payments (Credit/Debit) and Ozow Instant EFT.", "You can pay via Visa, Mastercard, or secure Instant EFT for faster processing."]
+            "responses": ["Online payment isn't live yet. Pay by bank (Ozow) and card (Peach Payments) are being set up; until then an order is saved as 'awaiting payment' and our team contacts you to arrange it."]
         },
         {
             "tag": "location",
+            "fact_id": "collection",
             "patterns": ["Where are you?", "Cape Town store", "Woodstock", "Can I collect?"],
-            "responses": ["We are based in Woodstock, Cape Town. Local collection is free! Select 'Local Pickup' at checkout.", "Our warehouse is in Woodstock. We aren't a traditional walk-in shop, but order pickups are welcome!"]
+            "responses": ["We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."]
         }
     ]
 }

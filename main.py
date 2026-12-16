@@ -37,7 +37,6 @@ if not hasattr(np, "bool"):
 # ---------------------------------------------------
 
 import tflearn
-import random
 import json
 import pickle
 import os
@@ -57,6 +56,13 @@ PICKLE_PATH = 'data_processed.pickle'
 MODEL_PATH = 'model.tflearn'
 LOG_PATH = 'market_intelligence.csv'
 
+# --- PHASE 2 CLOSE-OUT (2026-12-16) ---
+# The model only picks a topic. What it says comes from data/store_facts.json, behind the
+# guardrails in store/phase2_bridge.py (confidence, question/topic agreement, no placeholder links).
+from store.phase2_bridge import Phase2Answers
+from store.privacy import scrub
+answers = Phase2Answers()
+
 def log_query(query, tag, confidence, frame):
     """Saves every interaction to build data for SME partners."""
     file_exists = os.path.isfile(LOG_PATH)
@@ -64,7 +70,8 @@ def log_query(query, tag, confidence, frame):
         if not file_exists:
             f.write("Timestamp, Query, Predicted_Tag, Confidence, Figma_Frame\n")
         timestamp = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-        f.write(f"{timestamp}, {query.replace(',', '')}, {tag}, {confidence:.2f}, {frame}\n")
+        # Emails, phone and card-like numbers are removed before anything is written (POPIA).
+        f.write(f"{timestamp}, {scrub(query).replace(',', '')}, {tag}, {confidence:.2f}, {frame}\n")
 
 def prepare_and_train():
     print("Pre-processing data for Second Story Collection...")
@@ -157,16 +164,7 @@ def get_response(inp, frame_id="01_Home", product_meta=None):
     # Log the interaction
     log_query(inp, tag, confidence, frame_id)
 
-    if confidence < 0.75:
-        return "I want to be 100% accurate. Let me connect you to our Woodstock team on WhatsApp: https://wa.me/YOURNUMBER"
-
-    # Dynamic Frame Logic
-    if product_meta and tag == "grading_system" and frame_id == "03_Product":
-        return f"This {product_meta['name']} is Grade {product_meta['grade']}. It's sanitized, tested, and ready for a second story!"
-
-    for tg in data["users"]:
-        if tg['tag'] == tag:
-            return random.choice(tg['responses'])
+    return answers.answer(inp, tag, float(confidence), frame_id, product_meta)["reply"]
 
 if __name__ == "__main__":
     print("Second Story Logic Engine is Live.")
