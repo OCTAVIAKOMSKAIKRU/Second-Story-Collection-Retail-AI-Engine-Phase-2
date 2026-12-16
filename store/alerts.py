@@ -62,7 +62,7 @@ RULES = {
     "unpaid_orders_holding_items": Rule(
         "payments", DIGEST, "Unpaid orders are holding items off sale",
         "These orders have waited 24+ hours for payment and still reserve their items, so nobody else can buy "
-        "them. Contact the shopper or cancel the order."),
+        "them. Contact the shopper, or cancel: python scripts/fulfil.py cancel <order> --by <name>."),
     "stale_pending_payments": Rule(
         "payments", DIGEST, "Payments still pending after 48 hours",
         "The shop stops checking a payment after 48 hours. Look each one up in the provider dashboard."),
