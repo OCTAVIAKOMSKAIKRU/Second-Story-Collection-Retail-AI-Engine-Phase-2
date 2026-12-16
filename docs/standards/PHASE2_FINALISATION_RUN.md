@@ -77,8 +77,9 @@ with sources and 2 weak but safe. It never states something the facts file doesn
    completion (4,000 steps, about 9 s, checked locally on the pinned versions). **16 Dec 2026:** loading
    fails with a clear message if no replacement exists; the Phase 2 answers that contradicted the store
    facts were closed (see §5); the model was retrained on the extended training file (see §6);
-   `miniconda.exe` (89 MiB) was removed from the repository. It is still in old git history: removing it
-   there needs a history rewrite and a force push, which needs the owner's approval.
+   `miniconda.exe` (89 MiB) was removed from the repository, and with the owner's approval purged from the
+   history of all 7 branches (force-pushed; commit messages, authors, dates and every other file unchanged).
+   A fresh clone went from 87 MiB to 0.6 MiB. Every commit hash changed, so existing clones must be reset.
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
