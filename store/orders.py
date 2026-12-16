@@ -336,6 +336,13 @@ class OrderBook:
                 "JOIN reservations r ON r.order_id = o.order_id WHERE o.status = 'awaiting_payment' "
                 "AND o.created_at < ? GROUP BY o.order_id ORDER BY o.created_at", (cutoff.replace("+00:00", "Z"),))]
 
+    def last_payment_status(self, order_id):
+        """'pending', 'paid' or 'failed' for the most recent payment attempt on an order, or None."""
+        with closing(self._connect()) as db:
+            r = db.execute("SELECT status FROM payments WHERE order_id = ? ORDER BY payment_id DESC LIMIT 1",
+                           (order_id,)).fetchone()
+        return r["status"] if r else None
+
     def cancel_unpaid(self, order_id, by):
         """Cancel an order still awaiting payment and put its pieces back on sale. Refused while a payment was
         started in the last PAYMENT_GRACE_HOURS (the shopper may be paying now). A payment that lands after the
