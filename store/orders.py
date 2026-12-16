@@ -123,6 +123,8 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_return_per_sold_item ON returns(order_id, 
 ADDED_TABLES = ("refunds", "fulfilments", "returns")
 ARRANGED = ("whatsapp", "phone", "email", "in_person")
 RETURN_REASONS = ("damaged_in_transit", "not_as_described", "faulty", "changed_mind", "other")
+RETURN_WINDOW_DAYS = 30  # published returns policy (data/store_facts.json "returns"), counted from delivery
+WINDOW_EXEMPT = ("faulty",)  # a fault is a warranty claim (6 months on appliances), not a return-window question
 COURIER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,39}$")
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -464,7 +466,7 @@ class OrderBook:
             return [dict(r) for r in db.execute(sql + " ORDER BY refund_id", args)]
 
     # ---- fulfilment -----------------------------------------------------------------------------
-    # dispatched -> delivered | failed. A Woodstock collection is recorded straight as delivered.
+    # dispatched -> delivered | failed. A Cape Town meet-up (delivery id "woodstock", a legacy key) is recorded straight as delivered.
     # Names are who did it (like refunds); notes are short and must not hold an address.
 
     @staticmethod
@@ -494,7 +496,7 @@ class OrderBook:
         return o
 
     def dispatch(self, order_id, by, address_arranged, courier_ref=None, note=None, collected=False):
-        """Record that a paid order left (or, with collected=True, was collected in Woodstock)."""
+        """Record that a paid order left (or, with collected=True, was handed over at a Cape Town meet-up)."""
         by = self._who(by, "by")
         courier_ref = (courier_ref or "").strip() or None
         if courier_ref and not COURIER_REF.match(courier_ref):
@@ -506,7 +508,7 @@ class OrderBook:
                 o = self._paid_order(db, order_id)
                 is_collection = o["delivery_id"] == "woodstock"
                 if collected != is_collection:
-                    raise OrderError("This order is a Woodstock collection: record it with 'collected'." if is_collection
+                    raise OrderError("This order is a Cape Town meet-up: record it with 'collected'." if is_collection
                                      else f"This order goes by {o['delivery_id']}, not collection: use 'dispatch'.",
                                      "delivery")
                 arranged = "collection" if collected else address_arranged
@@ -571,10 +573,22 @@ class OrderBook:
     # ---- returns ---------------------------------------------------------------------------------
     # A return is about the piece; any money back is a separate refund (scripts/refund.py, two people).
 
-    def open_return(self, order_id, item_id, reason, by, note=None):
+    def open_return(self, order_id, item_id, reason, by, note=None, late_reason=None):
+        """Late returns (more than RETURN_WINDOW_DAYS after delivery or collection) need late_reason, which is
+        kept in the note: the shop can make a goodwill exception, but it is a recorded decision."""
         by, note = self._who(by, "by"), self._note(note)
         if reason not in RETURN_REASONS:
             raise OrderError(f"The reason is one of {', '.join(RETURN_REASONS)}.", "reason")
+        f = self.fulfilment(order_id)
+        if f and f["delivered_at"] and reason not in WINDOW_EXEMPT:
+            delivered = datetime.fromisoformat(f["delivered_at"].replace("Z", "+00:00"))
+            days = (datetime.now(timezone.utc) - delivered).days
+            if days > RETURN_WINDOW_DAYS:
+                late = self._note(late_reason)
+                if not late:
+                    raise OrderError(f"{order_id} was delivered {days} days ago; returns are accepted within "
+                                     f"{RETURN_WINDOW_DAYS} days. Give a reason to accept it late.", "late_reason")
+                note = self._note(f"LATE ({days} days): {late}" + (f" | {note}" if note else ""))
         now = _now()
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")

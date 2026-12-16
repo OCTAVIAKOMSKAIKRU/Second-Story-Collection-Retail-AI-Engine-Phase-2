@@ -19,7 +19,7 @@ A context-aware Neural Network backend for the South African circular economy. T
 - **PAXI:** 7-9 days (R60)
 - **Postnet:** 2-3 days (R100)
 - **Courier Guy:** Door-to-Door (R120)
-- **Woodstock Collection:** Local pickup (Free)
+- **Cape Town meet-up:** free; a safe, public spot and time agreed on WhatsApp (no walk-in store)
 
 ### 📊 Professional Intelligence
 The system logs all queries to `market_intelligence.csv`. This data is used to identify high-demand products, gaps in consumer trust, and conversion friction points for our SME partners.

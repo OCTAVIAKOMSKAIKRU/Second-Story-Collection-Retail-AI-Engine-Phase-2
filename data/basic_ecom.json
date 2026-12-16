@@ -8,7 +8,7 @@
     "removed_claims": [
       "'Standard shipping takes 3-5 days. Free delivery on orders over R1000!' contradicted the delivery options and was never confirmed.",
       "'We accept secure payments via Peach Payments and Ozow' and 'Visa, Mastercard, or Instant EFT' stated payment as live; it is built but not live.",
-      "'Select Local Pickup at checkout': the option is called 'Woodstock collection'.",
+      "'Select Local Pickup at checkout': the option is now called 'Cape Town meet-up' (free).",
       "'100% functional', 'sanitized', '20-point inspection': not in the confirmed facts."
     ],
     "changes_v3": "Phrases added for the v2 model's real misses (marks, damage, delivery to a city, card) and two new topics, returns and stock, answered by the existing returns and one_of_a_kind facts.",
@@ -117,7 +117,7 @@
         "When will it arrive?"
       ],
       "responses": [
-        "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."
+        "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). In Cape Town you can also meet us for free."
       ]
     },
     {
@@ -171,7 +171,7 @@
         "Can I visit the shop?"
       ],
       "responses": [
-        "We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."
+        "We're an online shop based in Cape Town, with no walk-in store. Choose 'Cape Town meet-up' at checkout and it's free: we agree a safe, public spot (a shopping centre, for example) and a time with you on WhatsApp. For a big appliance, bring a car it fits in."
       ]
     },
     {
@@ -186,7 +186,7 @@
         "How do returns work?"
       ],
       "responses": [
-        "Our returns policy hasn't been published yet, so I won't guess. Please ask our team directly and they'll help."
+        "You can return a piece within 30 days of receiving it, with your order number (it's on your confirmation) as proof of purchase. It should come back as it left us: clothing unworn and unwashed. You choose a refund or a swap for another piece. Returning it at a Cape Town meet-up is free; by PAXI or Postnet you pay the postage, unless the piece arrived damaged or isn't as described, then we cover it. A faulty appliance is covered by its 6-month warranty."
       ]
     },
     {

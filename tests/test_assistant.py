@@ -107,7 +107,7 @@ def test_answers_are_deterministic(bot):
 
 
 def test_every_answer_carries_the_knowledge_version(bot):
-    assert bot.answer("PAXI")["kb_version"].startswith("retr-v2|facts-v1|catalog-v1")
+    assert bot.answer("PAXI")["kb_version"].startswith("retr-v2|facts-v2|catalog-v1")
 
 
 def test_stemming_is_predictable():

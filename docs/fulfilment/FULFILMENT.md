@@ -29,7 +29,7 @@ python scripts/fulfil.py todo                                    # paid orders n
 python scripts/fulfil.py dispatch SS-ABC123 --by Kamo --arranged whatsapp --ref PX12345678
 python scripts/fulfil.py delivered SS-ABC123 --by Kamo
 python scripts/fulfil.py failed SS-ABC123 --by Kamo --note "returned to sender, not collected"
-python scripts/fulfil.py collected SS-ABC123 --by Thabang        # Woodstock collection
+python scripts/fulfil.py collected SS-ABC123 --by Thabang        # Cape Town meet-up (free option)
 python scripts/fulfil.py list --open                             # still on their way
 ```
 

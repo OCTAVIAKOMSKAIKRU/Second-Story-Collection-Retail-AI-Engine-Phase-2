@@ -84,7 +84,7 @@ def test_answers_are_the_store_facts_word_for_word(bridge):
     assert bridge.answer("how much is delivery", "shipping", 0.82)["reply"] == f["delivery"]["answer"]
     paying = bridge.answer("can I pay with card", "payment_methods", 0.95)["reply"]
     assert paying == f["payment"]["answer"] and "isn't connected yet" in paying
-    assert "won't guess" in bridge.answer("can I get a refund", "returns", 0.9)["reply"]
+    assert "within 30 days" in bridge.answer("can I get a refund", "returns", 0.9)["reply"]
 
 
 def test_product_page_grading_uses_the_grade_definitions(bridge):

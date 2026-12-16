@@ -193,6 +193,29 @@ def test_return_refusals(orders, customer):
     assert orders.open_return(oid, "SSC-0005", "faulty", "Kamo")["status"] == "requested"  # rejected: may reopen
 
 
+def test_returns_window_is_30_days_from_delivery(orders, customer, capsys):
+    oid = paid_order(orders, customer, ["SSC-0005", "SSC-0010", "SSC-0003"])
+    orders.open_return(oid, "SSC-0003", "damaged_in_transit", "Kamo")     # not delivered yet: window not started
+    fulfil.main(["dispatch", oid, "--by", "Kamo", "--arranged", "whatsapp"], book=orders, events=None)
+    fulfil.main(["delivered", oid, "--by", "Kamo"], book=orders, events=None)
+    with sqlite3.connect(orders.db_path) as db:
+        db.execute("UPDATE fulfilments SET delivered_at = ? WHERE order_id = ?", (ago(days=31), oid))
+    with pytest.raises(OrderError, match="within 30 days"):
+        orders.open_return(oid, "SSC-0005", "changed_mind", "Kamo")
+    assert returns_cli.main(["open", oid, "SSC-0005", "--by", "Kamo", "--reason", "changed_mind"],
+                            book=orders, events=None) == 1
+    assert "within 30 days" in capsys.readouterr().err
+    late = orders.open_return(oid, "SSC-0005", "changed_mind", "Kamo", note="box kept", late_reason="travelling")
+    assert late["note"] == "LATE (31 days): travelling | box kept"
+    assert orders.open_return(oid, "SSC-0010", "faulty", "Kamo")["status"] == "requested"  # warranty, no window
+    with sqlite3.connect(orders.db_path) as db:
+        db.execute("UPDATE fulfilments SET delivered_at = ? WHERE order_id = ?", (ago(days=29), oid))
+    other = paid_order(orders, customer, ["SSC-0001"])
+    fulfil.main(["dispatch", other, "--by", "Kamo", "--arranged", "whatsapp"], book=orders, events=None)
+    fulfil.main(["delivered", other, "--by", "Kamo"], book=orders, events=None)
+    assert orders.open_return(other, "SSC-0001", "changed_mind", "Kamo")["note"] is None   # inside the window
+
+
 def test_returns_needing_attention(orders, customer):
     oid = paid_order(orders, customer, ["SSC-0005", "SSC-0010", "SSC-0003"])
     back = orders.open_return(oid, "SSC-0005", "faulty", "Kamo")

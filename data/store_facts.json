@@ -1,9 +1,10 @@
 {
   "_meta": {
     "dataset": "store_facts",
-    "version": "facts-v1",
+    "version": "facts-v2",
     "note": "The ONE place business facts live (standard S11). The assistant, product pages and checkout all read from here, so they cannot contradict each other. status=owner_to_confirm means the fact came from earlier project material and the owner has not yet confirmed it for launch.",
-    "sources": "README.md logistics section; data/basic_ecom.json responses. The basic_ecom shipping line '3-5 days, free over R1000' contradicted the README and was NOT carried over."
+    "sources": "README.md logistics section; data/basic_ecom.json responses. The basic_ecom shipping line '3-5 days, free over R1000' contradicted the README and was NOT carried over.",
+    "changes_v2": "2026-12-16, owner: returns published (30 days, proof of purchase); the shop is Cape Town based with no walk-in store, so 'Woodstock collection' became a free Cape Town meet-up (proposed, owner to confirm). The delivery id 'woodstock' is kept as a legacy key so stored orders, reports and exports stay valid; shoppers never see it."
   },
   "contact": {"whatsapp": "064 839 7937", "status": "confirmed",
               "note": "The shop's WhatsApp, given by the owner on 2026-12-15. Used only for click-to-chat links; the WHATSAPP_NUMBER env var overrides it."},
@@ -11,7 +12,7 @@
     {"id": "paxi", "label": "PAXI", "fee_zar": 60, "eta": "7-9 days", "detail": "Collect from a PAXI point near you."},
     {"id": "postnet", "label": "Postnet", "fee_zar": 100, "eta": "2-3 days", "detail": "Counter-to-counter at your nearest Postnet."},
     {"id": "courier_guy", "label": "The Courier Guy", "fee_zar": 120, "eta": "door to door", "detail": "Delivered to your door."},
-    {"id": "woodstock", "label": "Woodstock collection", "fee_zar": 0, "eta": "by arrangement", "detail": "Free. Collect from our Woodstock, Cape Town base. We'll arrange a time with you."}
+    {"id": "woodstock", "label": "Cape Town meet-up", "fee_zar": 0, "eta": "by arrangement", "detail": "Free. We agree a safe, public spot in Cape Town and a time with you on WhatsApp."}
   ],
   "grades": [
     {"grade": "A", "label": "Pristine", "meaning": "Like new. No visible wear."},
@@ -20,10 +21,10 @@
   "facts": [
     {"id": "delivery", "title": "Delivery options", "status": "owner_to_confirm",
      "keywords": "ship shipping deliver delivery courier paxi postnet how long days fee cost send nationwide",
-     "answer": "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."},
-    {"id": "collection", "title": "Collection in Woodstock", "status": "owner_to_confirm",
-     "keywords": "where located location address store shop woodstock cape town collect pickup pick up visit walk in",
-     "answer": "We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."},
+     "answer": "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). In Cape Town you can also meet us for free."},
+    {"id": "collection", "title": "Free collection: Cape Town meet-up", "status": "owner_to_confirm",
+     "keywords": "where located location address store shop cape town cpt collect collection pickup pick up visit walk in meet meetup free",
+     "answer": "We're an online shop based in Cape Town, with no walk-in store. Choose 'Cape Town meet-up' at checkout and it's free: we agree a safe, public spot (a shopping centre, for example) and a time with you on WhatsApp. For a big appliance, bring a car it fits in."},
     {"id": "grading", "title": "How we grade items", "status": "owner_to_confirm",
      "keywords": "grade grading condition quality scratched scratch marks wear refurbished used pristine good dent damage",
      "answer": "Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new. Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."},
@@ -33,9 +34,9 @@
     {"id": "payment", "title": "Payment", "status": "not_live",
      "keywords": "pay payment eft card credit debit ozow peach visa mastercard instant",
      "answer": "Online payment isn't connected yet. Card and Instant EFT are planned. For now, an order is recorded as 'awaiting payment' and our team contacts you to arrange it."},
-    {"id": "returns", "title": "Returns", "status": "not_published",
-     "keywords": "return returns refund exchange send back money back change mind",
-     "answer": "Our returns policy hasn't been published yet, so I won't guess. Please ask our team directly and they'll help."},
+    {"id": "returns", "title": "Returns within 30 days", "status": "confirmed",
+     "keywords": "return returns refund exchange swap send back money back change mind receipt proof purchase days",
+     "answer": "You can return a piece within 30 days of receiving it, with your order number (it's on your confirmation) as proof of purchase. It should come back as it left us: clothing unworn and unwashed. You choose a refund or a swap for another piece. Returning it at a Cape Town meet-up is free; by PAXI or Postnet you pay the postage, unless the piece arrived damaged or isn't as described, then we cover it. A faulty appliance is covered by its 6-month warranty."},
     {"id": "one_of_a_kind", "title": "Every item is one of a kind", "status": "confirmed",
      "keywords": "stock more another same size available restock sold out reserved quantity two",
      "answer": "Every piece is a single item: when it's sold, it's gone. If something shows as reserved, someone has ordered it."}

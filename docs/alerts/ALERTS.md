@@ -122,7 +122,7 @@ wrong keys in 15 minutes lock that address out and send an urgent alert.
 Every Monday morning, one email covers the week before (Monday to Sunday, South African time):
 - **Sales:** net takings, paid orders and refunds, compared with the week before.
 - **Stock:** sell-through, days to sell, stock by age with price-review candidates, Grade A vs B, and category.
-- **Delivery and payments:** the PAXI, Postnet, Courier Guy and Woodstock mix, and payment success by provider.
+- **Delivery and payments:** the PAXI, Postnet, Courier Guy and Cape Town meet-up mix, and payment success by provider.
 - **Shoppers:** the funnel from visit to order, and how the assistant did.
 
 The staff page <http://127.0.0.1:5000/ops/report> shows the same report for any week, plus the assistant's top

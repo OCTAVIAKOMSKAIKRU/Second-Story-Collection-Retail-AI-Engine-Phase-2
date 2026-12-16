@@ -69,7 +69,7 @@ def test_journey_touchpoints_link_with_context(wa_app):
     assert c.post("/chat", json={"message": "do you sell car tyres"}).get_json()["whatsapp"].startswith("https://wa.me/")
 
 
-@pytest.mark.parametrize("delivery, expect", [("paxi", "nearest PAXI point"), ("woodstock", "collection time"),
+@pytest.mark.parametrize("delivery, expect", [("paxi", "nearest PAXI point"), ("woodstock", "free meet-up"),
                                               ("courier_guy", "street address")])
 def test_order_page_offers_the_next_step(wa_app, customer, delivery, expect):
     c = wa_app.test_client()

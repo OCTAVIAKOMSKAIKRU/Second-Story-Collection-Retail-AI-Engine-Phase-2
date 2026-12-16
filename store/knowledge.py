@@ -148,7 +148,7 @@ class Assistant:
 
     def _handoff(self, confidence, message="", product=None):
         if self.whatsapp:
-            reply = (f"I'm not sure, and I'd rather not guess. Our Woodstock team can help on WhatsApp: "
+            reply = (f"I'm not sure, and I'd rather not guess. Our team can help on WhatsApp: "
                      f"https://wa.me/{self.whatsapp}")
         else:
             reply = "I'm not sure, and I'd rather not guess. Please ask our team directly; they'll help."
