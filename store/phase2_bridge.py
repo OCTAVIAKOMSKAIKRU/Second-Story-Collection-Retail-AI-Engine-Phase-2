@@ -12,8 +12,8 @@ Phase 3 shop cannot contradict each other. Before answering, three guardrails ru
    because a bag-of-words model is confidently wrong on questions it has no words for. Questions about
    one specific order go to a person, since Phase 2 cannot look orders up.
 4. Honesty: facts that aren't live or published (payment, returns) say so, because their answers in
-   store_facts.json say so. No placeholder links: the WhatsApp link appears only when WHATSAPP_NUMBER
-   is set.
+   store_facts.json say so. No placeholder links: the WhatsApp link uses the shop's number (WHATSAPP_NUMBER,
+   else contact.whatsapp in store_facts.json), and appears only if it is a valid SA number.
 
 No TensorFlow here, so this is tested in the normal suite (tests/test_phase2_bridge.py).
 """
@@ -22,6 +22,7 @@ import os
 import re
 
 from store.catalog import FACTS_PATH, ROOT
+from store.whatsapp import wa_digits
 
 INTENTS_PATH = os.path.join(ROOT, "data", "basic_ecom.json")
 CONFIDENCE = 0.75  # Phase 2's own threshold, kept
@@ -59,12 +60,13 @@ class Phase2Answers:
         self.grades = {g["grade"]: g for g in facts["grades"]}
         self.keywords = {fid: _words(f["keywords"]) - _WEAK for fid, f in self.facts.items()}
         self.learned = {i.get("fact_id") for i in self.intents.values()} - {None}
-        number = whatsapp_number if whatsapp_number is not None else os.getenv("WHATSAPP_NUMBER", "")
-        self.whatsapp = re.sub(r"\D", "", number or "")
+        if whatsapp_number is None:  # same rule as the shop (app.py): env overrides the store facts' number
+            whatsapp_number = os.getenv("WHATSAPP_NUMBER") or (facts.get("contact") or {}).get("whatsapp", "")
+        self.whatsapp = wa_digits(whatsapp_number)  # a number that isn't a valid SA number switches the link off
 
     def handoff(self, why):
         link = f" on WhatsApp: https://wa.me/{self.whatsapp}" if self.whatsapp else " directly"
-        return {"reply": f"I'd rather not guess on that one. Please ask our Woodstock team{link}.",
+        return {"reply": f"I'd rather not guess on that one. Please ask our team{link}.",
                 "source": None, "handoff": True, "why": why}
 
     def _fact(self, fact_id, why):

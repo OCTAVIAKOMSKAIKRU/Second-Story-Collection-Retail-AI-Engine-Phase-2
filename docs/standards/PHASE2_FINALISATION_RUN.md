@@ -184,6 +184,13 @@ against the statute text here).
 - Condition questions on product pages answer from the piece's own notes (§4 item 2).
 - Footer: the floating assistant button no longer covers the last footer line, and short pages keep the
   footer at the bottom of the screen.
+- Footer: a page ending in a tinted band (home) meets the footer without a pale stripe.
+- Product-page condition answers: "has it got any wear" answers about the piece, not a clothing browse;
+  "how old is it" hands off (listings don't record age).
+- Returns: `scripts/returns.py open` enforces the 30 days from delivery; faulty or not as described is
+  exempt (6 months); a late return needs `--late "reason"`, recorded on the return.
+- Phase 2 bridge: handoffs say "our team" and link to the shop's WhatsApp from `store_facts.json`;
+  `basic_ecom.json` response records match the v2 facts.
 
 ### What is verified, and what isn't
 
@@ -204,6 +211,11 @@ against the statute text here).
 2. Accountant's answer on record retention (SARS asks for 5 years; the Companies Act period is unverified).
 3. Attorney review of the returns, warranty and privacy wording.
 4. Gmail sending, an https domain, a ZAP scan and the external review.
+5. A **privacy notice page**: there is none yet. Who is responsible and how to reach them, what is collected
+   and why, shoppers' rights (access, correction, objection) and how to complain to the Information Regulator;
+   linked from the checkout consent box and the footer.
+6. An **Information Officer** named and registered with the Information Regulator.
+7. `PII_HASH_KEY` set in the real environment (secret store, never git).
 
 ### Phase 3 and 4 plan (proposed, owner's direction 16 Dec)
 

@@ -125,6 +125,14 @@ def test_appliance_condition_answers_mention_testing_and_warranty_only_for_appli
     assert "warranty" not in bot.answer("does it work?", frame="03_Product", product_id="SSC-0004")["reply"]
 
 
+def test_wear_as_a_noun_is_condition_and_age_is_not(bot):
+    r = bot.answer("has it got any wear", frame="03_Product", product_id="SSC-0005")
+    assert r["sources"] == ["item:SSC-0005", "fact:grading"]              # was: a clothing browse
+    assert bot.answer("how old is it", frame="03_Product", product_id="SSC-0005")["handoff"] is True  # age isn't listed
+    styling = bot.answer("what can I wear with this", frame="03_Product", product_id="SSC-0004")
+    assert "item:SSC-0004" not in styling["sources"]                     # "wear" as a verb is not condition
+
+
 def test_condition_question_naming_another_piece_answers_about_that_piece(bot):
     r = bot.answer("tell me about the condition of the bentwood chair", frame="03_Product", product_id="SSC-0004")
     assert r["sources"] == ["item:SSC-0001", "fact:grading"]

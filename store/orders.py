@@ -123,6 +123,9 @@ CREATE UNIQUE INDEX IF NOT EXISTS one_return_per_sold_item ON returns(order_id, 
 ADDED_TABLES = ("refunds", "fulfilments", "returns")
 ARRANGED = ("whatsapp", "phone", "email", "in_person")
 RETURN_REASONS = ("damaged_in_transit", "not_as_described", "faulty", "changed_mind", "other")
+RETURN_WINDOW_DAYS = 30  # the published returns policy (data/store_facts.json "returns"), counted from delivery
+# Faulty or not as described is covered for 6 months (the warranty fact), not by the 30-day returns window.
+WINDOW_EXEMPT = ("faulty", "not_as_described")
 COURIER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,39}$")
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -572,10 +575,21 @@ class OrderBook:
     # ---- returns ---------------------------------------------------------------------------------
     # A return is about the piece; any money back is a separate refund (scripts/refund.py, two people).
 
-    def open_return(self, order_id, item_id, reason, by, note=None):
+    def open_return(self, order_id, item_id, reason, by, note=None, late_reason=None):
+        """More than RETURN_WINDOW_DAYS after delivery, a return needs late_reason, kept in the note: the shop
+        can make a goodwill exception, but it is a recorded decision. Before delivery the window hasn't started."""
         by, note = self._who(by, "by"), self._note(note)
         if reason not in RETURN_REASONS:
             raise OrderError(f"The reason is one of {', '.join(RETURN_REASONS)}.", "reason")
+        f = self.fulfilment(order_id)
+        if f and f["delivered_at"] and reason not in WINDOW_EXEMPT:
+            days = (datetime.now(timezone.utc) - datetime.fromisoformat(f["delivered_at"].replace("Z", "+00:00"))).days
+            if days > RETURN_WINDOW_DAYS:
+                late = self._note(late_reason)
+                if not late:
+                    raise OrderError(f"{order_id} was delivered {days} days ago; returns are accepted within "
+                                     f"{RETURN_WINDOW_DAYS} days. Give a reason to accept it late.", "late_reason")
+                note = self._note(f"LATE ({days} days): {late}" + (f" | {note}" if note else ""))
         now = _now()
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")

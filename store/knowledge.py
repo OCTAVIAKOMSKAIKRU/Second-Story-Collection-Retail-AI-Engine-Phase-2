@@ -35,6 +35,10 @@ ITEM_STRONG = 0.25      # an item match this strong means the question is about 
 CONDITION_EXTRA = ("work working works tested test new old function functional condition wear worn stain flaw "
                    "defect fault chip crack tear hole clean smell fade scuff mark pilling broken")
 NEW_QUESTION = re.compile(r"\b(brand[- ]new|new|unused|never used)\b", re.I)
+# "How old is it?" is about age, which listings don't record: "old" alone doesn't make a condition question.
+AGE_WORDS = {"old"}
+# "wear" is condition only as a noun ("any wear", "wear and tear"); "what can I wear with this" is styling.
+WEAR_NOUN = re.compile(r"\b(any|some|much|little|no|got|signs? of)\s+wear\b|\bwear and tear\b", re.I)
 
 # Phase 2 intent tags mapped to the fact that now answers them. Their training patterns are
 # reused as extra retrieval text, so the work that went into them is kept.
@@ -209,7 +213,9 @@ class Assistant:
                  or (None if policy else self.tools.stock(message, target))
                  or (None if (other_named or policy) else self.tools.item_field(message, product))
                  or self.tools.delivery_place(message, self.facts)
-                 or self.tools.browse(message, strong_item_match=named_score >= ITEM_STRONG))
+                 # "has it got any wear" on a product page is about this piece, not a clothing browse.
+                 or (None if (product is not None and other_named is None and WEAR_NOUN.search(message))
+                     else self.tools.browse(message, strong_item_match=named_score >= ITEM_STRONG)))
         if found:
             return self._tool(found)
 
@@ -217,7 +223,8 @@ class Assistant:
         # this piece even when no listing shares its words. "Do you sell new phones?" is not: most of it isn't
         # about condition.
         words = tokens(message)
-        mostly_condition = bool(words) and 2 * len(self.condition_terms & set(words)) > len(set(words))
+        condition_terms = self.condition_terms - AGE_WORDS
+        mostly_condition = bool(words) and 2 * len(condition_terms & set(words)) > len(set(words))
         if product is not None and other_named is None and mostly_condition:
             return self._result(self._condition_reply(product, message, "This"),
                                 [f"item:{product['id']}", "fact:grading"], max(top_item[1], top_fact[1], ITEM_MIN_SCORE))
@@ -234,7 +241,7 @@ class Assistant:
         # fact, "does the microwave have any marks?") or grading is the best hit overall ("is it
         # damaged?", which scores low against the long grading text but has no other reading here).
         grading_hit = top_fact[0] == "grading" and top_fact[1] >= MIN_SCORE
-        about_this_item = (product is not None and bool(self.condition_terms & set(tokens(message)))
+        about_this_item = (product is not None and bool(condition_terms & set(tokens(message)))
                            and (top_item[0] == product["id"] or (best_kind, best_id) == ("fact", "grading")
                                 or about_page_item))
         if (grading_hit and (product or product_meta)) or about_this_item:

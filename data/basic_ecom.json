@@ -8,7 +8,7 @@
     "removed_claims": [
       "'Standard shipping takes 3-5 days. Free delivery on orders over R1000!' contradicted the delivery options and was never confirmed.",
       "'We accept secure payments via Peach Payments and Ozow' and 'Visa, Mastercard, or Instant EFT' stated payment as live; it is built but not live.",
-      "'Select Local Pickup at checkout': the option is called 'Woodstock collection'.",
+      "'Select Local Pickup at checkout': the option was 'Woodstock collection', retired 2026-12-16 for free Cape Town hand delivery.",
       "'100% functional', 'sanitized', '20-point inspection': not in the confirmed facts."
     ],
     "changes_v3": "Phrases added for the v2 model's real misses (marks, damage, delivery to a city, card) and two new topics, returns and stock, answered by the existing returns and one_of_a_kind facts.",
@@ -96,7 +96,7 @@
         "Is it in good condition?"
       ],
       "responses": [
-        "Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new; Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."
+        "Every item is cleaned and checked before it's listed. Grade A (Pristine) is like new. Grade B (Good) has minor cosmetic wear but works fully. Each listing describes its own marks."
       ]
     },
     {
@@ -117,7 +117,7 @@
         "When will it arrive?"
       ],
       "responses": [
-        "We ship nationwide: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120). Collection from Woodstock is free."
+        "In the Cape Town metro, delivery is free: we bring it to you on our weekly run and agree a day and a 2-hour window on WhatsApp. Elsewhere in South Africa: PAXI (R60, 7-9 days), Postnet (R100, 2-3 days) or The Courier Guy door to door (R120)."
       ]
     },
     {
@@ -134,7 +134,7 @@
         "Will you replace it if it fails?"
       ],
       "responses": [
-        "Appliances carry a 6-month technical warranty: if one fails technically in that time, we repair or replace it. Clothing and home pieces are sold as described."
+        "Appliances carry a 6-month technical warranty: if one fails technically in that time, we repair or replace it. Every listing describes the piece's marks; if anything is faulty or not as described, tell us within 6 months and we'll put it right."
       ]
     },
     {
@@ -154,7 +154,7 @@
         "Can I pay online?"
       ],
       "responses": [
-        "Online payment isn't live yet. Pay by bank (Ozow) and card (Peach Payments) are being set up; until then an order is saved as 'awaiting payment' and our team contacts you to arrange it."
+        "Online payment isn't connected yet. Card and Instant EFT are planned. For now, an order is recorded as 'awaiting payment' and our team contacts you to arrange it."
       ]
     },
     {
@@ -171,7 +171,7 @@
         "Can I visit the shop?"
       ],
       "responses": [
-        "We're based in Woodstock, Cape Town. We're not a walk-in shop, but collecting your order is free: choose 'Woodstock collection' at checkout and we'll arrange a time."
+        "We're a Cape Town shop that sells online only, so there's no walk-in store or collection point. Delivery in the Cape Town metro is free instead: choose 'Cape Town hand delivery' at checkout and we'll agree a day and a 2-hour window with you on WhatsApp."
       ]
     },
     {
@@ -186,7 +186,7 @@
         "How do returns work?"
       ],
       "responses": [
-        "Our returns policy hasn't been published yet, so I won't guess. Please ask our team directly and they'll help."
+        "You can return a piece within 30 days of receiving it. Your order number is your receipt, so keep your order email or page. Return it in the condition it arrived and we refund the piece once it's back and checked. In Cape Town we collect it free on our weekly run; elsewhere you send it back by PAXI or Postnet. If a piece is faulty or not as its listing described, tell us within 6 months and we'll repair, replace or refund it."
       ]
     },
     {

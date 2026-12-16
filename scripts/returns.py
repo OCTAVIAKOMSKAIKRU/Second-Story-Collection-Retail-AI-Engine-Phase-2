@@ -1,6 +1,7 @@
 """Record pieces coming back, and decide whether each goes back on sale. Run on the server.
 
     python scripts/returns.py open SS-ABC123 SSC-0005 --by Kamo --reason damaged_in_transit [--note "..."]
+        [--late "why"]   # needed more than 30 days after delivery (not for faulty / not_as_described: 6 months)
     python scripts/returns.py received 4 --by Kamo          # the piece is back with us
     python scripts/returns.py restock 4 --by Thabang        # back on sale at its listed price
     python scripts/returns.py write-off 4 --by Thabang      # stays off sale for good
@@ -54,6 +55,7 @@ def main(argv=None, book=None, events=None):
     s = sub.add_parser("list"); s.add_argument("--order"); s.add_argument("--open", action="store_true")
     s = sub.add_parser("open"); s.add_argument("order"); s.add_argument("item"); s.add_argument("--by", required=True)
     s.add_argument("--reason", required=True, choices=RETURN_REASONS); s.add_argument("--note")
+    s.add_argument("--late", help="why a return more than 30 days after delivery is accepted")
     for name in ("received", "restock", "write-off", "reject"):
         s = sub.add_parser(name); s.add_argument("return_id", type=int); s.add_argument("--by", required=True)
     args = ap.parse_args(argv)
@@ -68,7 +70,7 @@ def main(argv=None, book=None, events=None):
             print(f"{len(rows)} return(s)")
             return 0
         if args.cmd == "open":
-            r = book.open_return(args.order, args.item, args.reason, args.by, args.note)
+            r = book.open_return(args.order, args.item, args.reason, args.by, args.note, late_reason=args.late)
             print("Next, when the piece is back: python scripts/returns.py received", r["return_id"], "--by <name>")
         elif args.cmd == "received":
             r = book.receive_return(args.return_id, args.by)

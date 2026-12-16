@@ -49,6 +49,9 @@ nav a[aria-current="page"], nav a:hover { border-bottom-color: var(--ink); color
 
 .site-footer { background: var(--ink); color: var(--linen); margin-top: 4rem; padding: 3rem max(1.5rem, calc((100% - var(--wrap)) / 2 + 1.5rem)); display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
 .site-footer > * { max-width: var(--wrap); }
+/* A page that ends in a tinted band runs straight into the footer: the 4rem gap would show as a pale stripe.
+   Browsers without :has() keep the gap, which is how it looked before. */
+main:has(> .band-soft:last-child) + .site-footer { margin-top: 0; }
 /* Room under the last footer line so the floating assistant button never sits on top of it. */
 .site-footer { padding-bottom: calc(3rem + 4.5rem); }
 .site-footer p { margin: .2rem 0; }

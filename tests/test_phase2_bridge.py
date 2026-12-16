@@ -129,3 +129,12 @@ def test_phase3_retrieval_text_is_unchanged_by_the_retrain():
     from store.knowledge import Assistant
     assert Assistant._load_patterns()["grading"] == [
         "What is the condition?", "Is it scratched?", "Grade A vs Grade B", "How is the quality?", "Is it refurbished?"]
+
+
+def test_handoff_uses_the_shops_number_from_store_facts(monkeypatch):
+    monkeypatch.delenv("WHATSAPP_NUMBER", raising=False)
+    r = Phase2Answers().answer("car tires", "location", 0.3)
+    digits = "27" + re.sub(r"\D", "", load_store().facts["contact"]["whatsapp"])[1:]
+    assert f"https://wa.me/{digits}" in r["reply"] and "Woodstock" not in r["reply"]
+    monkeypatch.setenv("WHATSAPP_NUMBER", "not a number")
+    assert "wa.me" not in Phase2Answers().answer("car tires", "location", 0.3)["reply"]  # invalid: link off
