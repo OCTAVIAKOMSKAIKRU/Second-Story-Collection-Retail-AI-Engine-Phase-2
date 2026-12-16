@@ -1,0 +1,38 @@
+{
+  "_meta": {
+    "purpose": "Held-out questions for the Phase 2 model: never copy these into data/basic_ecom.json. 'expect' is the bridge's final source (fact:<id>, intent:greeting) or 'handoff'. Asked on the product page of a Grade B Samsung Microwave.",
+    "updated": "2026-12-16"
+  },
+  "questions": [
+    {"q": "hiya", "expect": "intent:greeting"},
+    {"q": "hi there", "expect": "intent:greeting"},
+    {"q": "good evening", "expect": "intent:greeting"},
+    {"q": "how much is delivery", "expect": "fact:delivery"},
+    {"q": "do you deliver to Johannesburg", "expect": "fact:delivery"},
+    {"q": "how long does shipping to Polokwane take", "expect": "fact:delivery"},
+    {"q": "can it be couriered to my house", "expect": "fact:delivery"},
+    {"q": "what does grade B mean", "expect": "fact:grading"},
+    {"q": "does the microwave have any marks?", "expect": "fact:grading"},
+    {"q": "is it scratched anywhere", "expect": "fact:grading"},
+    {"q": "is the quality good", "expect": "fact:grading"},
+    {"q": "can I pay with card", "expect": "fact:payment"},
+    {"q": "do you accept instant eft", "expect": "fact:payment"},
+    {"q": "can I pay with ozow", "expect": "fact:payment"},
+    {"q": "do appliances come with a warranty", "expect": "fact:warranty"},
+    {"q": "what happens if it breaks after a month", "expect": "fact:warranty"},
+    {"q": "is there a guarantee on appliances", "expect": "fact:warranty"},
+    {"q": "can I collect in Woodstock", "expect": "fact:collection"},
+    {"q": "where is your shop", "expect": "fact:collection"},
+    {"q": "can I pick up in Cape Town", "expect": "fact:collection"},
+    {"q": "what is the return policy", "expect": "fact:returns"},
+    {"q": "can I send it back if I don't like it", "expect": "fact:returns"},
+    {"q": "do you give refunds", "expect": "fact:returns"},
+    {"q": "is the kettle still available", "expect": "fact:one_of_a_kind"},
+    {"q": "do you have two of these", "expect": "fact:one_of_a_kind"},
+    {"q": "car tires", "expect": "handoff"},
+    {"q": "what is the weather tomorrow", "expect": "handoff"},
+    {"q": "tell me a joke", "expect": "handoff"},
+    {"q": "who won the rugby", "expect": "handoff"},
+    {"q": "my order number is SS-1234 where is it", "expect": "handoff"}
+  ]
+}

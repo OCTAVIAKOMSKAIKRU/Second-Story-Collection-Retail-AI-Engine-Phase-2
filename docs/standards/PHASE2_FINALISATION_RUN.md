@@ -36,8 +36,14 @@ afterwards and are unchanged.
 neither; the function is `tf.nest.is_nested`. The bare `except` swallows the `AttributeError`, so
 `import tflearn` then fails with `cannot import name 'is_sequence'`. The never-run CI workflow
 (`.github/workflows/main.yml`) would hit the same failure. The fix is one line (`tf.nest.is_nested`).
-It was applied to the scratch copy only, to see what the trained model answers. **The repository's
-`main.py` is unchanged** until you decide.
+It was applied to a scratch copy first, to see what the trained model answers.
+
+**Fixed on 16 December 2026** (you chose to keep Phase 2 running). `main.py` now uses `tf.nest.is_nested`,
+falling back to the two older names. If none exists it stops with a clear message naming the
+TensorFlow version to install, where before it failed silently and then crashed further on.
+Verified with TensorFlow 2.15.0 and tflearn 0.5.0 on Python 3.11. The repository's `main.py` imports,
+the model loads in about 2.5 s, and it answers the 10 questions of §3 with the same intents. Model
+files and `market_intelligence.csv` were unchanged afterwards (checksums).
 
 **Finding 2: NLTK 3.10's downloader refuses to fetch `punkt` here.** It reports a "Security Violation".
 The data was fetched from the official `nltk/nltk_data` repository instead. On a normal machine the
@@ -66,14 +72,86 @@ with sources and 2 weak but safe. It never states something the facts file doesn
 
 ## 4. Open items from this run
 
-1. Phase 2 `main.py` one-line fix (Finding 1): apply it, or formally retire `main.py` and its model
-   files, and remove `miniconda.exe` (89 MiB) from the repository. Your call.
-   **15 Dec 2026:** the one-line fix was applied (`tf.nest.is_nested`), and the training workflow was moved to
-   `actions/upload-artifact` v4 with pinned packages. Training now runs to completion (4,000 steps, about 9 s,
-   checked locally on the pinned versions). Retiring `main.py` and removing `miniconda.exe` are still open.
+1. ~~Phase 2 `main.py` fix (Finding 1)~~: **15 Dec 2026:** the fix was applied (`tf.nest.is_nested`), and the
+   training workflow was moved to `actions/upload-artifact` v4 with pinned packages. Training now runs to
+   completion (4,000 steps, about 9 s, checked locally on the pinned versions). **16 Dec 2026:** loading
+   fails with a clear message if no replacement exists; the Phase 2 answers that contradicted the store
+   facts were closed (see §5); the model was retrained on the extended training file (see §6);
+   `miniconda.exe` (89 MiB) was removed from the repository, and with the owner's approval purged from the
+   history of all 7 branches (force-pushed; commit messages, authors, dates and every other file unchanged).
+   A fresh clone went from 87 MiB to 0.6 MiB. Every commit hash changed, so existing clones must be reset.
 2. Assistant: "any marks?" on a product page should answer with that item's condition notes. "Is it
    damaged" hands off because the stemmer turns "damaged" into "damag" but leaves "damage" as it is.
    A delivery question naming a city should get the nationwide answer. These were logged as a
    separate task.
 3. Rand formatting: the cart shows "R1 430" (browser locale) and the order page "R1,550" (server).
    Pick one.
+
+## 5. Phase 2 close-out: answers (16 December)
+
+The model was **not retrained**: its tags, training phrases, vocabulary and weights are unchanged
+(the test suite checks the phrases against `data_processed.pickle`, and the model files' checksums
+were the same before and after the run). What changed is what it is allowed to say:
+
+- `data/basic_ecom.json` (intents-v2): each intent names the store fact it answers (`fact_id`, the same
+  mapping the Phase 3 assistant uses). The removed claims are listed in its `_meta`.
+- `store/phase2_bridge.py`: the model picks a topic, and the reply is that fact from
+  `data/store_facts.json`, so Phase 2 and the shop cannot disagree. Guardrails, in order: a topic the
+  model never learned (returns, stock) is answered from its fact; below 0.75 confidence, a person
+  answers; a greeting that carries a question is handed over; if the question's own words point to a
+  different topic from the model's guess, a person answers. On a product page, grading uses the grade
+  definitions. The WhatsApp link appears only when `WHATSAPP_NUMBER` is set.
+- `main.py`: `get_response` returns the bridge's reply; the query log removes emails and phone and card
+  numbers before writing.
+
+Same 10 questions, real model (TensorFlow 2.15, scratch copy):
+
+| Question | Before | After |
+|---|---|---|
+| how much is delivery | "free over R1000" ✗ | PAXI R60 / Postnet R100 / Courier Guy R120 / Woodstock free ✓ |
+| can I pay with card | stated as live ✗ | "isn't connected yet" ✓ |
+| does the microwave have any marks? | shipping answer ✗ | hands off ✓ (question and model disagree) |
+| what is the return policy | grading answer ✗ | "not published yet, won't guess" ✓ |
+| what does grade B mean | "sanitized, tested" | Grade B (Good) definition ✓ |
+| do you deliver to Johannesburg / car tires | placeholder link | hands off, no placeholder ✓ |
+| hello / warranty / collect in Woodstock | ✓ | ✓ in the store facts' words |
+
+0 of 10 wrong (was 4); 3 handoffs. Tests: 126 passed; `validate_local.py` 7 PASS, 1 WARN, 0 FAIL.
+New answers belong in `data/store_facts.json`. §6 replaced the model; this table is the model before it.
+
+## 6. Phase 2 retrain on the extended training file (16 December)
+
+`data/basic_ecom.json` intents-v3 adds 43 training phrases: wording the old model missed (marks, damage,
+delivery to a named city, card brands, South African greetings) and two topics, `returns` and `stock`, that
+the existing `returns` and `one_of_a_kind` facts answer. It is measured on **30 held-out questions**
+(`tests/phase2_heldout.json`) that are not in the training file; a test fails if any of them is copied in.
+
+Training is not reproducible run to run (tflearn feeds batches through threads; fixing seeds did not change
+that), so each dataset was trained 5 times with the pinned TensorFlow 2.15 on scratch copies:
+
+| Model | Correct of 30, bridge v1 rules | Correct of 30, with the evidence rule | Wrong answers, with it |
+|---|---|---|---|
+| Model in the repo before (v1 phrases) | 22 (2 wrong) | 23 | 0 |
+| Retrained on v2 phrases, 5 runs | 19 every run (2–3 wrong) | 20 every run | 0 |
+| Retrained on v3 phrases, 5 runs | 20–21 (3–5 wrong) | 21–23, median 23 | 0 |
+
+Most wrong answers came from questions with no words for any topic ("what is the weather tomorrow" was
+answered as grading at 0.94–0.99 by every model). Two rules were added to `store/phase2_bridge.py`: the
+model's topic must be backed by at least one of that fact's keywords in the question, and a question about
+one specific order goes to a person. After that, no model gave a wrong answer.
+
+v3 replaced the model files because CI retrains from this file on every push to `main`: a fresh v3 model
+answers 21–23, a v2 one 20. The committed files are run 1 of 5, whose score (23) is the median, so the pick
+does not rest on the best held-out result. `checkpoint` now holds a relative path (it held a path on the
+owner's machine; `main.py` loads the model by name and never reads it).
+
+On the original 10 questions it answers 9 of 10: "do you deliver to Johannesburg" and "any marks?" are now
+answered, and "what is the return policy" now goes to a person. The old model never learned returns, so the
+bridge answered from the fact. v3 learned the topic but scores this wording at 0.55, below the 0.75 bar.
+
+The 43 new phrases are kept out of the Phase 3 assistant's retrieval text (`_meta.phase2_only_patterns`):
+they lengthened the grading document and pushed "Is it refurbished?" below its 0.18 threshold. The shop
+assistant behaves exactly as before.
+
+Re-run the check locally with the Phase 2 packages: `python scripts/phase2_eval.py` (exit code 1 on any wrong
+answer). Tests: 322 passed, 1 skipped.

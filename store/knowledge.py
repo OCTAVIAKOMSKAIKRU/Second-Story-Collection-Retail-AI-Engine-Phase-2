@@ -104,14 +104,18 @@ class Assistant:
     def _load_patterns():
         try:
             with open(INTENTS_PATH, encoding="utf-8") as f:
-                intents = json.load(f)["users"]
+                data = json.load(f)
+            intents = data["users"]
         except (OSError, ValueError, KeyError):
             return {}
+        # Phrases added to retrain the Phase 2 model are not retrieval text: they would shift scores this
+        # assistant was tuned on (basic_ecom.json _meta.phase2_only_patterns).
+        skip = set((data.get("_meta") or {}).get("phase2_only_patterns") or [])
         out = {}
         for intent in intents:
             fact_id = INTENT_TO_FACT.get(intent.get("tag"))
             if fact_id:
-                out.setdefault(fact_id, []).extend(intent.get("patterns", []))
+                out.setdefault(fact_id, []).extend(p for p in intent.get("patterns", []) if p not in skip)
         return out
 
     def _vec(self, tf):

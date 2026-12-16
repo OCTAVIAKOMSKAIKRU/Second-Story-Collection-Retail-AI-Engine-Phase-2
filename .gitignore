@@ -18,3 +18,7 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+
+# Installers never belong in the repo (removed 2026-12-16, 89 MiB)
+miniconda.exe
+*.exe
