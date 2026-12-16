@@ -207,7 +207,7 @@ against the statute text here).
 ### Before any real customer data (Phase 3 gate)
 
 1. **Operator agreements (POPIA s21)** with every service that processes customer data for us: Google
-   (Gmail, BigQuery), the payment provider, Botlhale if used. Not signed yet.
+   (Gmail, BigQuery), the payment provider, Botlhale if used. Not signed yet. Checklist: `docs/privacy/OPERATOR_AGREEMENTS.md`.
 2. Accountant's answer on record retention (SARS asks for 5 years; the Companies Act period is unverified).
 3. Attorney review of the returns, warranty and privacy wording.
 4. Gmail sending, an https domain, a ZAP scan and the external review.
