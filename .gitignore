@@ -22,3 +22,7 @@ venv/
 # Installers never belong in the repo (removed 2026-12-16, 89 MiB)
 miniconda.exe
 *.exe
+
+# Demo video build output
+video/node_modules/
+video/out/
