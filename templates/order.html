@@ -3,8 +3,14 @@
 {% block body_attrs %}data-order-placed="{{ order.order_id }}"{% endblock %}
 {% block main %}
 <section class="band narrow">
+  {% if order.status == "cancelled" %}
+  <h1 class="page-title">Order cancelled</h1>
+  <p class="lead">Order <strong>{{ order.order_id }}</strong> was cancelled before payment. Nothing was paid, and its
+    pieces are back on sale.</p>
+  {% else %}
   <h1 class="page-title">Thank you</h1>
   <p class="lead">Order <strong>{{ order.order_id }}</strong> is saved and your pieces are held for you.</p>
+  {% endif %}
   {% if order.status == "paid" and order.refunded >= order.total %}
   <p class="payment-note"><strong>Status: refunded.</strong> R{{ "{:,.2f}".format(order.refunded) }} has been refunded.
     It can take a few working days to reach your account.</p>
@@ -14,6 +20,10 @@
     {% if order.refund_in_progress %}A refund is being processed.{% endif %}</p>
   {% elif order.status == "awaiting_payment" and can_pay and payment_providers %}
   <div class="payment-note" data-pay data-order-id="{{ order.order_id }}">
+    {% if last_payment == "failed" %}
+    <p data-payment-failed><strong>Your payment didn't go through.</strong> It was cancelled or declined, and nothing
+      was taken. Your pieces are still held: try again below, or cancel the order to put them back on sale.</p>
+    {% endif %}
     <p><strong>Status: awaiting payment.</strong> Choose how to pay. You'll be taken to the payment provider's
       secure page and brought back here afterwards.</p>
     <p class="pay-options">
@@ -25,6 +35,12 @@
       we only mark an order paid once the payment provider confirms it to us directly.</p>
     <p class="form-error" data-pay-error role="alert" hidden></p>
   </div>
+  <form class="cancel-order" method="post" action="/order/{{ order.order_id }}/cancel" data-cancel-order>
+    <p class="small">Changed your mind? Cancelling puts the pieces back on sale for someone else. It can't be undone.</p>
+    {% if cancel_error %}<p class="form-error" role="alert">This order can't be cancelled right now: a payment was
+      started in the last 2 hours and may still go through. Refresh in a little while, or ask us on WhatsApp.</p>{% endif %}
+    <button class="button button-quiet" type="submit">Cancel this order</button>
+  </form>
   {% elif order.status == "awaiting_payment" %}
   <p class="payment-note"><strong>Status: awaiting payment.</strong>
     {% if payment_providers %}Payment can be made from the browser that placed the order, or our team will contact you.

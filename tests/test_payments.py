@@ -301,6 +301,36 @@ def test_demo_flow_end_to_end(customer, tmp_path):
     assert "Status: paid" in r.get_data(as_text=True)
 
 
+def test_cancelled_payment_is_shown_and_the_shopper_can_cancel_the_order(customer, tmp_path):
+    """A cancelled payment used to land back on an unchanged page, and only staff could release the piece."""
+    demo = DemoProvider(env={"PAYMENTS_DEMO": "1"})
+    app = create_app(store_db=str(tmp_path / "s.db"), events_dir=str(tmp_path / "ev"), whatsapp_number="",
+                     payment_providers={"demo": demo})
+    client, stranger = app.test_client(), app.test_client()
+    oid = place(client, customer)["order_id"]
+    assert "data-payment-failed" not in client.get(f"/order/{oid}").get_data(as_text=True)
+    url = client.post(f"/api/orders/{oid}/pay", json={"provider": "demo"}).get_json()["redirect_url"]
+    page = client.post(url, data={"outcome": "failed"}, follow_redirects=True).get_data(as_text=True)
+    assert "Your payment didn't go through" in page and "Cancel this order" in page
+    assert stranger.post(f"/order/{oid}/cancel").status_code == 404           # only the browser that placed it
+    assert "Cancel this order" not in stranger.get(f"/order/{oid}").get_data(as_text=True)
+    assert client.post(f"/order/{oid}/cancel", headers={"Origin": "https://evil.example"}).status_code == 404
+    page = client.post(f"/order/{oid}/cancel", follow_redirects=True).get_data(as_text=True)
+    assert "Order cancelled" in page and "held for you" not in page and "Cancel this order" not in page
+    assert status_of(app, oid) == "cancelled" and app.config["ORDERS"].availability("SSC-0001") == "available"
+
+
+def test_shopper_cancel_waits_while_a_payment_may_go_through(customer, tmp_path):
+    demo = DemoProvider(env={"PAYMENTS_DEMO": "1"})
+    app = create_app(store_db=str(tmp_path / "s.db"), events_dir=str(tmp_path / "ev"), whatsapp_number="",
+                     payment_providers={"demo": demo})
+    client = app.test_client()
+    oid = place(client, customer)["order_id"]
+    client.post(f"/api/orders/{oid}/pay", json={"provider": "demo"})           # started, not finished
+    page = client.post(f"/order/{oid}/cancel", follow_redirects=True).get_data(as_text=True)
+    assert "can't be cancelled right now" in page and status_of(app, oid) == "awaiting_payment"
+
+
 def test_demo_is_off_unless_asked_for():
     assert not DemoProvider(env={}).configured()
     assert not DemoProvider(env={"PAYMENTS_DEMO": "true"}).configured()

@@ -205,8 +205,23 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         owner = placed_here or bool(acc and accounts.owns(acc["account_id"], order_id))
         return render_template("order.html", frame="06_Order", order=o, delivery=store.delivery[o["delivery_id"]],
                                can_pay=placed_here and o["status"] == "awaiting_payment",  # payment: placing browser only
-                               owner=owner, offer_account=placed_here and accounts_here() and not acc,
+                               last_payment=orders.last_payment_status(order_id) if placed_here else None,
+                               cancel_error=request.args.get("cancel") == "refused" and placed_here,
+                               owner=owner, offer_account=placed_here and accounts_here() and not acc and o["status"] != "cancelled",
                                fulfilment=orders.fulfilment(order_id) if owner else None)  # tracking: buyer only
+
+    @app.post("/order/<order_id>/cancel")
+    def order_cancel(order_id):
+        """The shopper cancels their own unpaid order, putting its pieces back on sale. Same rule as paying: only
+        the browser that placed it. Refused while a payment may still go through (OrderBook.cancel_unpaid)."""
+        if not same_origin() or not orders.is_owner(order_id, session_id()):
+            abort(404)
+        try:
+            orders.cancel_unpaid(order_id, "shopper")
+        except OrderError:
+            return redirect(f"/order/{order_id}?cancel=refused", code=303)
+        log("fulfilment_updated", "06_Order", order_id=order_id, outcome="cancelled")
+        return redirect(f"/order/{order_id}", code=303)
 
     @app.get("/profile")
     def profile():
