@@ -31,6 +31,9 @@ MIN_SCORE = 0.18        # below this the assistant hands off (tuned in tests/tes
 ITEM_MIN_SCORE = 0.13   # an item match must be at least this strong to be suggested
 MAX_ITEMS = 3
 ITEM_STRONG = 0.25      # an item match this strong means the question is about that piece, not a browse
+# A condition answer on a product page reads the piece's own record, like the live-data tools (1.0); the
+# retrieval score that picked the route (often ~0.14 for "any marks?") would wrongly count it as low confidence.
+PAGE_ITEM_CONFIDENCE = 1.0
 # Condition words shoppers use that the grading fact's keywords don't cover ("does it work?", "is it new?").
 CONDITION_EXTRA = ("work working works tested test new old function functional condition wear worn stain flaw "
                    "defect fault chip crack tear hole clean smell fade scuff mark pilling broken")
@@ -227,7 +230,7 @@ class Assistant:
         mostly_condition = bool(words) and 2 * len(condition_terms & set(words)) > len(set(words))
         if product is not None and other_named is None and mostly_condition:
             return self._result(self._condition_reply(product, message, "This"),
-                                [f"item:{product['id']}", "fact:grading"], max(top_item[1], top_fact[1], ITEM_MIN_SCORE))
+                                [f"item:{product['id']}", "fact:grading"], PAGE_ITEM_CONFIDENCE)
 
         if not hits:
             return self._handoff(0.0, shown_question or message, product)
@@ -246,9 +249,8 @@ class Assistant:
                                 or about_page_item))
         if (grading_hit and (product or product_meta)) or about_this_item:
             if product:
-                confidence = top_item[1] if top_item[0] == product["id"] else top_fact[1]
                 return self._result(self._condition_reply(product, message, "This"),
-                                    [f"item:{product['id']}", "fact:grading"], max(confidence, top_fact[1]))
+                                    [f"item:{product['id']}", "fact:grading"], PAGE_ITEM_CONFIDENCE)
             name, grade = product_meta.get("name"), product_meta.get("grade")
             g = self.store.grades.get(grade)
             if name and g:

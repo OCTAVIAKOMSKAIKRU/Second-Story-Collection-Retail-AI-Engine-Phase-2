@@ -294,3 +294,41 @@ def test_order_page_shows_tracking_to_the_buyer_only(app, client, customer):
     assert "data-fulfilment" in page and "PX99887766" in page and "PAXI" in page
     stranger = app.test_client().get(f"/order/{oid}").get_data(as_text=True)
     assert "data-fulfilment" not in stranger and "PX99887766" not in stranger
+
+
+# ---- unpaid orders: cancel releases the held pieces ----------------------------------------------------------
+
+def test_cancel_unpaid_order_puts_pieces_back_on_sale(orders, customer, capsys):
+    placed = orders.place(["SSC-0005"], "paxi", customer["name"], customer["email"], customer["phone"], True)
+    oid = placed["order_id"]
+    assert orders.availability("SSC-0005") == "reserved"
+    assert fulfil.main(["unpaid"], book=orders, events=None) == 0 and oid in capsys.readouterr().out
+    pid = orders.add_payment(oid, "demo", f"ref-{oid}", placed["total"] * 100)        # shopper may be paying now
+    assert fulfil.main(["cancel", oid, "--by", "Thabang"], book=orders, events=None) == 1
+    assert "may still go through" in capsys.readouterr().err and orders.availability("SSC-0005") == "reserved"
+    with sqlite3.connect(orders.db_path) as db:
+        db.execute("UPDATE payments SET created_at = ? WHERE payment_id = ?", (ago(hours=3), pid))
+    assert fulfil.main(["cancel", oid, "--by", "Thabang"], book=orders, events=None) == 0
+    assert "Back on sale: SSC-0005" in capsys.readouterr().out
+    assert orders.availability("SSC-0005") == "available"
+    assert orders.settle(pid, "paid") == "conflict"                  # a late payment is not applied to it
+    with pytest.raises(OrderError, match="only unpaid orders"):
+        orders.cancel_unpaid(oid, "Thabang")
+
+
+def test_cancel_refuses_paid_and_unknown_orders(orders, customer):
+    oid = paid_order(orders, customer)
+    with pytest.raises(OrderError, match="refund"):
+        orders.cancel_unpaid(oid, "Thabang")
+    with pytest.raises(OrderError, match="No order SS-NOPE"):
+        orders.cancel_unpaid("SS-NOPE", "Thabang")
+
+
+def test_unknown_order_errors_say_no_order(orders, customer):
+    with pytest.raises(OrderError, match="No order SS-NOPE"):
+        orders.close_fulfilment("SS-NOPE", "delivered", "Kamo")
+    with pytest.raises(OrderError, match="No order SS-NOPE"):
+        orders.request_refund("SS-NOPE", 0, "changed mind, returned", "Kamo")
+    placed = orders.place(["SSC-0005"], "paxi", customer["name"], customer["email"], customer["phone"], True)
+    with pytest.raises(OrderError, match="no confirmed payment"):
+        orders.request_refund(placed["order_id"], 0, "changed mind, returned", "Kamo")

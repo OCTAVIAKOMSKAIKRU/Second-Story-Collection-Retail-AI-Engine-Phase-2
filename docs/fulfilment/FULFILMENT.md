@@ -31,6 +31,8 @@ python scripts/fulfil.py delivered SS-ABC123 --by Kamo
 python scripts/fulfil.py failed SS-ABC123 --by Kamo --note "returned to sender, not collected"
 python scripts/fulfil.py collected SS-ABC123 --by Thabang        # older Woodstock-collection orders only (retired 2026-12-16)
 python scripts/fulfil.py list --open                             # still on their way
+python scripts/fulfil.py unpaid                                  # unpaid orders holding pieces off sale
+python scripts/fulfil.py cancel SS-ABC123 --by Thabang           # cancel one (refused within 2 hours of a payment attempt); pieces go back on sale
 ```
 
 - Checkout doesn't ask for a delivery address, and the shop doesn't store one. Arrange it with the shopper,

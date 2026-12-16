@@ -126,6 +126,8 @@ RETURN_REASONS = ("damaged_in_transit", "not_as_described", "faulty", "changed_m
 RETURN_WINDOW_DAYS = 30  # the published returns policy (data/store_facts.json "returns"), counted from delivery
 # Faulty or not as described is covered for 6 months (the warranty fact), not by the 30-day returns window.
 WINDOW_EXEMPT = ("faulty", "not_as_described")
+# A payment started this recently may still go through, so its order can't be cancelled yet.
+PAYMENT_GRACE_HOURS = 2
 COURIER_REF = re.compile(r"^[A-Za-z0-9][A-Za-z0-9-]{3,39}$")
 
 EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -289,6 +291,10 @@ class OrderBook:
                               "ORDER BY o.created_at DESC, o.order_id LIMIT ?", (session_id, int(limit))).fetchall()
         return [dict(r) for r in rows]
 
+    def _order_exists(self, order_id):
+        with closing(self._connect()) as db:
+            return db.execute("SELECT 1 FROM orders WHERE order_id = ?", (order_id,)).fetchone() is not None
+
     def add_payment(self, order_id, provider, provider_ref, amount_cents):
         now = _now()
         with closing(self._connect()) as db:
@@ -329,6 +335,35 @@ class OrderBook:
                 "SELECT o.order_id, o.created_at, COUNT(r.item_id) AS items FROM orders o "
                 "JOIN reservations r ON r.order_id = o.order_id WHERE o.status = 'awaiting_payment' "
                 "AND o.created_at < ? GROUP BY o.order_id ORDER BY o.created_at", (cutoff.replace("+00:00", "Z"),))]
+
+    def cancel_unpaid(self, order_id, by):
+        """Cancel an order still awaiting payment and put its pieces back on sale. Refused while a payment was
+        started in the last PAYMENT_GRACE_HOURS (the shopper may be paying now). A payment that lands after the
+        cancel is not applied: settle() reports it as a conflict and the shop raises a payment_conflict alert."""
+        by = self._who(by, "by")
+        cutoff = (datetime.now(timezone.utc) - timedelta(hours=PAYMENT_GRACE_HOURS)).isoformat(timespec="seconds")
+        with closing(self._connect()) as db:
+            db.execute("BEGIN IMMEDIATE")
+            try:
+                o = db.execute("SELECT status FROM orders WHERE order_id = ?", (order_id,)).fetchone()
+                if not o:
+                    raise OrderError(f"No order {order_id}.", "order")
+                if o["status"] != "awaiting_payment":
+                    raise OrderError(f"Order {order_id} is {o['status']}; only unpaid orders can be cancelled "
+                                     "(a paid one is refunded: scripts/refund.py).", "order")
+                if db.execute("SELECT 1 FROM payments WHERE order_id = ? AND status = 'pending' AND created_at >= ?",
+                              (order_id, cutoff.replace("+00:00", "Z"))).fetchone():
+                    raise OrderError(f"A payment on {order_id} started less than {PAYMENT_GRACE_HOURS} hours ago and "
+                                     "may still go through. Try again later.", "order")
+                released = [r["item_id"] for r in db.execute("SELECT item_id FROM reservations WHERE order_id = ?",
+                                                             (order_id,))]
+                db.execute("DELETE FROM reservations WHERE order_id = ?", (order_id,))
+                db.execute("UPDATE orders SET status = 'cancelled' WHERE order_id = ?", (order_id,))
+                db.execute("COMMIT")
+            except Exception:
+                db.execute("ROLLBACK")
+                raise
+        return released
 
     def settle(self, payment_id, outcome, detail=None, transaction_id=None):
         """Apply a provider-confirmed outcome. Returns 'paid', 'already_paid', 'pending', 'failed' or 'conflict'.
@@ -394,8 +429,13 @@ class OrderBook:
             raise OrderError("Give a reason for the refund (at least a few words).", "reason")
         if not requested_by:
             raise OrderError("Say who is requesting the refund.", "requested_by")
+        if not self._order_exists(order_id):
+            raise OrderError(f"No order {order_id}.", "order")
+        if not self.paid_payment(order_id):
+            raise OrderError("This order has no confirmed payment to refund.", "order")
         if not isinstance(amount_cents, int) or amount_cents <= 0:
-            raise OrderError("The refund amount must be more than R0.", "amount")
+            raise OrderError("Nothing is left to refund on this order." if self.refundable_cents(order_id) <= 0
+                             else "The refund amount must be more than R0.", "amount")
         now = _now()
         with closing(self._connect()) as db:
             db.execute("BEGIN IMMEDIATE")  # the limit check and the insert happen together
@@ -543,6 +583,8 @@ class OrderBook:
                              "note = COALESCE(?, note), updated_at = ? WHERE order_id = ? AND status = 'dispatched'",
                              (status, now if status == "delivered" else None, by, note, now, order_id))
         if cur.rowcount != 1:
+            if not self._order_exists(order_id):
+                raise OrderError(f"No order {order_id}.", "order")
             f = self.fulfilment(order_id)
             raise OrderError(f"Order {order_id} is {f['status'] if f else 'not sent yet'}, not on its way.", "order")
         return self.fulfilment(order_id)

@@ -133,6 +133,14 @@ def test_wear_as_a_noun_is_condition_and_age_is_not(bot):
     assert "item:SSC-0004" not in styling["sources"]                     # "wear" as a verb is not condition
 
 
+def test_page_condition_answers_are_not_logged_as_low_confidence(bot):
+    """The events report counts answers under 0.25 as unsure; a page condition answer reads the piece's own record."""
+    for q in ("any marks?", "does the microwave have any marks?", "is it damaged?"):
+        r = bot.answer(q, frame="03_Product", product_id="SSC-0005")
+        assert r["sources"] == ["item:SSC-0005", "fact:grading"] and r["confidence"] == 1.0, q
+    assert bot.answer("how old is it", frame="03_Product", product_id="SSC-0005")["confidence"] < 0.25  # handoff stays low
+
+
 def test_condition_question_naming_another_piece_answers_about_that_piece(bot):
     r = bot.answer("tell me about the condition of the bentwood chair", frame="03_Product", product_id="SSC-0004")
     assert r["sources"] == ["item:SSC-0001", "fact:grading"]

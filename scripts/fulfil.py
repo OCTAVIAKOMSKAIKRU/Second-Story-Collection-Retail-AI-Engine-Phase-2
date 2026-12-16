@@ -6,6 +6,8 @@
     python scripts/fulfil.py failed SS-ABC123 --by Kamo --note "returned to sender, not collected"
     python scripts/fulfil.py collected SS-ABC123 --by Thabang     # older Woodstock-collection orders only (retired)
     python scripts/fulfil.py list [--open]
+    python scripts/fulfil.py unpaid                     # unpaid orders holding pieces off sale, oldest first
+    python scripts/fulfil.py cancel SS-ABC123 --by Thabang   # cancel an unpaid order; its pieces go back on sale
 
 --arranged says how the delivery address was agreed with the shopper (whatsapp, phone, email, in_person).
 The shop never stores the address itself: don't put it in --note either. --ref is the courier's tracking
@@ -58,6 +60,8 @@ def main(argv=None, book=None, events=None):
     s = sub.add_parser("delivered"); s.add_argument("order"); s.add_argument("--by", required=True)
     s = sub.add_parser("failed"); s.add_argument("order"); s.add_argument("--by", required=True)
     s.add_argument("--note", required=True)
+    sub.add_parser("unpaid")
+    s = sub.add_parser("cancel"); s.add_argument("order"); s.add_argument("--by", required=True)
     args = ap.parse_args(argv)
 
     book = book or OrderBook(os.getenv("STORE_DB") or os.path.join(ROOT, "data", "store.db"), load_store())
@@ -69,6 +73,19 @@ def main(argv=None, book=None, events=None):
                 label = book.store.delivery.get(r["delivery_id"], {}).get("label", r["delivery_id"])
                 print(f"{r['order_id']}  {label:<22} paid {r['paid_at'][:16].replace('T', ' ')} UTC")
             print(f"{len(rows)} paid order(s) waiting to be sent or collected")
+        elif args.cmd == "unpaid":
+            rows = book.unpaid_orders_holding_items(older_than_hours=-1)  # every one, even one placed this second
+            for r in rows:
+                print(f"{r['order_id']}  placed {r['created_at'][:16].replace('T', ' ')} UTC  holds {r['items']} piece(s)")
+            print(f"{len(rows)} unpaid order(s) holding pieces. Contact the shopper, or: fulfil.py cancel <order> --by <name>")
+        elif args.cmd == "cancel":
+            released = book.cancel_unpaid(args.order, args.by)
+            print(f"{args.order} cancelled by {' '.join(args.by.split())}. Back on sale: {', '.join(released) or 'nothing was held'}")
+            if events is not None:
+                try:
+                    events.record("fulfilment_updated", None, "06_Order", order_id=args.order, outcome="cancelled")
+                except OSError:
+                    pass
         elif args.cmd == "list":
             rows = book.fulfilments(("dispatched",) if args.open else None)
             for f in rows:
