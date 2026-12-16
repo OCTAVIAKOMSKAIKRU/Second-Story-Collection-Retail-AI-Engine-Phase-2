@@ -95,7 +95,7 @@ def test_answers_are_deterministic(bot):
 
 
 def test_every_answer_carries_the_knowledge_version(bot):
-    assert bot.answer("PAXI")["kb_version"].startswith("retr-v2|facts-v1|catalog-v1")
+    assert bot.answer("PAXI")["kb_version"].startswith("retr-v2|facts-v2|catalog-v1")
 
 
 def test_stemming_is_predictable():
@@ -103,3 +103,29 @@ def test_stemming_is_predictable():
     assert tokens("scratched") == ["scratch"]
     assert tokens("damaged") == tokens("damage") == tokens("damages")
     assert tokens("care") == ["care"]  # short words keep their "e", so "care" never matches "car"
+
+
+@pytest.mark.parametrize("question", ["any flaws?", "is it clean?", "any stains or holes?", "condition?",
+                                      "what condition is this in?", "how worn is it"])
+def test_every_condition_wording_answers_with_this_pieces_own_notes(bot, question):
+    for item_id in ("SSC-0001", "SSC-0004", "SSC-0005"):
+        r = bot.answer(question, frame="03_Product", product_id=item_id)
+        assert r["handoff"] is False, (question, item_id)
+        assert bot.store.items[item_id]["condition_notes"] in r["reply"]
+        assert r["sources"] == [f"item:{item_id}", "fact:grading"]
+
+
+def test_is_it_new_gets_a_straight_answer(bot):
+    r = bot.answer("is it new?", frame="03_Product", product_id="SSC-0006")  # a Grade A toaster
+    assert r["reply"].startswith("No, it's pre-loved.") and "Grade A (Pristine)" in r["reply"]
+
+
+def test_appliance_condition_answers_mention_testing_and_warranty_only_for_appliances(bot):
+    assert "6-month technical warranty" in bot.answer("does it work?", frame="03_Product", product_id="SSC-0005")["reply"]
+    assert "warranty" not in bot.answer("does it work?", frame="03_Product", product_id="SSC-0004")["reply"]
+
+
+def test_condition_question_naming_another_piece_answers_about_that_piece(bot):
+    r = bot.answer("tell me about the condition of the bentwood chair", frame="03_Product", product_id="SSC-0004")
+    assert r["sources"] == ["item:SSC-0001", "fact:grading"]
+    assert bot.store.items["SSC-0001"]["condition_notes"] in r["reply"] and "Overcoat" not in r["reply"]

@@ -29,7 +29,7 @@ def acc_app(tmp_path, notifier):
 
 def place(client, email, item="SSC-0001"):
     client.get("/checkout")
-    r = client.post("/api/orders", headers=ORIGIN, json={"items": [item], "delivery_id": "woodstock", "name": "Synthetic Shopper",
+    r = client.post("/api/orders", headers=ORIGIN, json={"items": [item], "delivery_id": "cpt_drop", "name": "Synthetic Shopper",
                                                          "email": email, "phone": "0820000001", "consent": True})
     assert r.status_code == 200, r.get_json()
     return r.get_json()["order_id"]
@@ -42,7 +42,7 @@ def sid(client):
 
 def outbox_link(client):
     page = client.get("/account/outbox").get_data(as_text=True)
-    m = re.search(r'href="(/account/verify\?t=[^"]+)"', page)
+    m = re.search(r'href="(/account/verify#t=[^"]+)"', page)
     return m.group(1).replace("&amp;", "&") if m else None
 
 
@@ -198,7 +198,7 @@ def book(tmp_path):
 
 
 def order(orders, email, session, item):
-    return orders.place([item], "woodstock", "Synthetic Shopper", email, "0820000001", True, session)["order_id"]
+    return orders.place([item], "cpt_drop", "Synthetic Shopper", email, "0820000001", True, session)["order_id"]
 
 
 def test_typing_someone_elses_email_reveals_nothing(book):
@@ -379,3 +379,30 @@ def test_older_account_tables_gain_the_remember_column_after_a_backup(tmp_path):
     assert again.backup_path and os.path.exists(again.backup_path)
     with sqlite3.connect(tmp_path / "store.db") as db:
         assert "remember" in {r[1] for r in db.execute("PRAGMA table_info(account_sessions)")}
+
+
+# ---- the token never reaches a server log -------------------------------------------------------
+
+def test_sign_in_links_keep_the_token_after_the_hash(acc_app):
+    # Everything after "#" stays in the browser: servers, proxies and access logs only see /account/verify.
+    c = acc_app.test_client()
+    c.get("/account/sign-in")
+    c.post("/account/link", headers=ORIGIN, data={"email": "fragment@example.com"})
+    link = outbox_link(c)
+    path, _, fragment = link.partition("#")
+    token = fragment.split("t=", 1)[1]
+    assert path == "/account/verify" and len(token) >= 40
+    page = c.get(path).get_data(as_text=True)                 # exactly what the server receives
+    assert "Sign in on this browser?" in page and token not in page
+    assert 'data-link-token' in page and 'data-link-missing' in page
+    assert sign_in_post(c, link).status_code == 302           # the form posts the token in the body
+
+
+def test_links_sent_before_the_change_still_work(acc_app):
+    c = acc_app.test_client()
+    c.get("/account/sign-in")
+    c.post("/account/link", headers=ORIGIN, data={"email": "legacy@example.com"})
+    token = outbox_link(c).split("t=", 1)[1]
+    assert "Sign in on this browser?" in c.get(f"/account/verify?t={token}").get_data(as_text=True)
+    assert "can't be used" in c.get("/account/verify?t=not-a-real-token").get_data(as_text=True)
+    assert sign_in_post(c, f"/account/verify?t={token}").status_code == 302

@@ -119,7 +119,7 @@ class ShopTools:
                     f"can measure it for you.", [f"item:{product['id']}"], [])
         if PRICE.search(message):
             return (f"The {product['title']} is R{product['price_zar']:,}. Delivery is added at checkout, "
-                    f"and collection from Woodstock is free.",
+                    f"and delivery in the Cape Town metro is free.",
                     [f"item:{product['id']}", "fact:delivery"], [])
         return None
 

@@ -200,7 +200,7 @@ class OrderBook:
             else:
                 lines.append({"item_id": i, "title": item["title"], "grade": item["grade"], "price_zar": item["price_zar"]})
         subtotal = sum(l["price_zar"] for l in lines)
-        delivery = self.store.delivery.get(delivery_id) if delivery_id else None
+        delivery = self.store.delivery_offered.get(delivery_id) if delivery_id else None
         fee = delivery["fee_zar"] if delivery else 0
         return {"lines": lines, "unavailable": unavailable, "subtotal": subtotal,
                 "delivery_id": delivery["id"] if delivery else None, "delivery_fee": fee,
@@ -222,7 +222,7 @@ class OrderBook:
         return name, email, phone
 
     def place(self, item_ids, delivery_id, name, email, phone, consent, session_id=None):
-        if delivery_id not in self.store.delivery:
+        if delivery_id not in self.store.delivery_offered:
             raise OrderError("Please choose a delivery option.", "delivery")
         name, email, phone = self.validate_customer(name, email, phone, consent)
         requested = list(dict.fromkeys(i for i in item_ids if isinstance(i, str)))
@@ -464,7 +464,8 @@ class OrderBook:
             return [dict(r) for r in db.execute(sql + " ORDER BY refund_id", args)]
 
     # ---- fulfilment -----------------------------------------------------------------------------
-    # dispatched -> delivered | failed. A Woodstock collection is recorded straight as delivered.
+    # dispatched -> delivered | failed. A Woodstock collection (retired 2026-12-16; older orders only) is recorded
+    # straight as delivered. Cape Town hand delivery goes dispatched -> delivered like the couriers.
     # Names are who did it (like refunds); notes are short and must not hold an address.
 
     @staticmethod

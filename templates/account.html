@@ -37,8 +37,13 @@
   {% elif view == "confirm" %}
   <h1 class="page-title">Sign in on this browser?</h1>
   <p class="lead">Your saved pieces and orders will be available here.</p>
-  <form method="post" action="/account/verify">
-    <input type="hidden" name="token" value="{{ token }}">
+  {% if not token %}
+  <p class="payment-note" data-link-missing hidden>This page needs the full link from your email. Open the link
+    again, or <a href="/account/sign-in">ask for a new one</a>.</p>
+  <noscript><p class="payment-note">Signing in needs JavaScript switched on in this browser.</p></noscript>
+  {% endif %}
+  <form method="post" action="/account/verify" data-link-form>
+    <input type="hidden" name="token" value="{{ token }}" data-link-token>
     <label class="check remember"><input type="checkbox" name="remember" value="1">
       <span>Keep me signed in on this device for up to 30 days. Leave this off on a shared or public computer:
         you'll then be signed out after 30 minutes without activity, or when the browser closes.</span></label>

@@ -49,6 +49,9 @@
       {% set wa_title, wa_text, wa_label = "Your parcel is on its way", "Questions about the delivery? Message us with your order already filled in.", "Ask about my parcel" %}
     {% elif fulfilment %}
       {% set wa = none %}
+    {% elif order.delivery_id == "cpt_drop" %}
+      {% set wa = whatsapp("Hi Second Story! For " ~ ref ~ " (Cape Town hand delivery): my suburb is  and days that suit me are ") %}
+      {% set wa_title, wa_text, wa_label = "Next: pick a delivery day", "Tell us your suburb and the days that suit you; we'll confirm a 2-hour window. Your order number is already in the message.", "Arrange delivery on WhatsApp" %}
     {% elif order.delivery_id == "woodstock" %}
       {% set wa = whatsapp("Hi Second Story! I'd like to collect " ~ ref ~ " in Woodstock. Times that suit me: ") %}
       {% set wa_title, wa_text, wa_label = "Next: pick a collection time", "Send us a time that suits you. Your order number is already in the message.", "Arrange collection on WhatsApp" %}
