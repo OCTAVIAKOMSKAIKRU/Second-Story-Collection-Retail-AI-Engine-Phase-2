@@ -58,6 +58,10 @@ def test_condition_question_on_product_page_uses_that_item(bot):
     "does the microwave have any marks?",  # the item's own listing outranks the grading fact
     "is it damaged",                       # "damaged" must match the grading keyword "damage"
     "does it have any marks?",
+    "has it got any wear",                 # "wear" here is condition, not the clothing category
+    "any defects?",                        # no document matches; on this page it can only mean this piece
+    "does it have scuffs",
+    "is the glass cracked",
 ])
 def test_condition_words_on_product_page_answer_with_that_items_notes(bot, question):
     r = bot.answer(question, frame="03_Product", product_id="SSC-0005")
@@ -65,6 +69,14 @@ def test_condition_words_on_product_page_answer_with_that_items_notes(bot, quest
     assert r["sources"] == ["item:SSC-0005", "fact:grading"]
     assert bot.store.items["SSC-0005"]["condition_notes"] in r["reply"]
     assert r["confidence"] > 0
+
+
+def test_age_and_styling_questions_are_not_condition_questions(bot):
+    assert bot.answer("how old is it", frame="03_Product", product_id="SSC-0005")["handoff"] is True  # age isn't listed
+    r = bot.answer("what can I wear with this", frame="03_Product", product_id="SSC-0004")
+    assert "item:SSC-0004" not in r["sources"]  # a styling question, not "any wear?"
+    assert bot.answer("what if it breaks after I buy it", frame="03_Product",
+                      product_id="SSC-0005")["sources"] == ["fact:warranty"]
 
 
 def test_condition_question_about_another_item_is_not_answered_as_this_one(bot):
