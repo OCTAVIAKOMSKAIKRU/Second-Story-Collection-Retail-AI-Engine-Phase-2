@@ -1,37 +1,50 @@
 config {
   type: "table",
-  schema: "ssc_shop_core",
+  schema: "ssc_retail_core",
   description: "Every shop event, cleaned and placed in its visit (session_id). One row per event_id. No personal data: browser_key is a one-way hash, chat text is never exported.",
   bigquery: {
     partitionBy: "event_date",
     clusterBy: ["event_type", "browser_key"],
-    labels: { product: "shop", layer: "core" }
+    labels: { product: "retail", layer: "core", managed_by: "dataform" }
   },
   assertions: {
     uniqueKey: ["event_id"],
     nonNull: ["event_id", "ts", "event_date", "event_type", "frame"],
     rowConditions: [
       "session_id IS NOT NULL OR browser_key IS NULL OR is_system",
-      "event_date = DATE(ts, '" + shop.TZ + "')"
+      "event_date = DATE(ts, '" + retail.TZ + "')"
     ]
   },
   columns: {
-    event_id: "Dedupe key from the shop (uuid4 hex).",
-    ts: "When it happened, UTC.",
-    event_date: "The day in South African time; the partition.",
-    browser_key: "One-way hash of the browser's session cookie (30-day cookie, so one browser, not one visit).",
-    session_id: "The visit: browser_key plus a sequence number. A new visit starts after session_gap_minutes with no event. NULL for system events and events with no browser.",
+    event_id: "Unique id of the event, set by the shop (uuid4 hex). Duplicates from a reloaded day are removed.",
+    ts: "When the event happened, in UTC.",
+    event_date: "The day the event happened, in South African time. The table is partitioned on it.",
+    event_type: "What happened, e.g. page_view, product_view, add_to_cart, chat_question, order_placed (store/events.py).",
+    frame: "The demo screen the event came from, 01_Home to 09_Profile.",
+    item_id: "The catalogue piece involved (SSC-0001...), if any.",
+    order_id: "The order involved (SS-...), if any.",
+    value_zar: "Rand value carried by the event, e.g. the order total on order_placed.",
+    confidence: "Assistant answer confidence, 0 to 1, on chat_question events.",
+    handoff: "True when the assistant handed the question to a person.",
+    provider: "Payment provider (ozow, peach) on payment events.",
+    outcome: "Result of the step, e.g. paid, failed, cancelled.",
+    reason: "Short machine reason for the outcome (no free text from shoppers).",
+    lang: "Language of the chat question ('en' when not translated).",
+    kb_version: "Version of the assistant knowledge base that answered.",
+    pipeline_version: "Version of the event pipeline that wrote the event.",
+    browser_key: "One-way hash of the browser's shop cookie. The cookie lasts 30 days, so this is one browser, not one visit.",
+    session_id: "The visit this event belongs to: browser_key plus a number. A new visit starts after 30 minutes with no event. Empty for system and staff events.",
     session_number: "1 for the browser's first visit, 2 for its second, and so on.",
-    is_system: "Written by the server with no shopper behind it (webhooks). Never part of a visit."
+    is_system: "True for events the server wrote with no shopper behind them (payment webhooks). Never part of a visit."
   }
 }
 
 WITH events AS (
   SELECT
-    event_id, ts, DATE(ts, '${shop.TZ}') AS event_date, event_type, frame,
+    event_id, ts, DATE(ts, '${retail.TZ}') AS event_date, event_type, frame,
     session_key AS browser_key, item_id, order_id, value_zar, confidence, handoff, provider, outcome, reason, lang,
     kb_version, pipeline_version,
-    event_type IN (${shop.sqlList(shop.SYSTEM_EVENT_TYPES)}) AS is_system
+    event_type IN (${retail.sqlList(retail.SYSTEM_EVENT_TYPES)}) AS is_system
   FROM ${ref("events")}
   WHERE ts >= TIMESTAMP('${dataform.projectConfig.vars.history_start}')  -- the raw table refuses a query with no date filter
   QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ts) = 1    -- a reloaded day can't double an event

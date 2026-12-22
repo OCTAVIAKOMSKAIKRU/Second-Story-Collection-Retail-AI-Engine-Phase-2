@@ -1,10 +1,10 @@
 config {
   type: "table",
-  schema: "ssc_shop_marts",
+  schema: "ssc_retail_marts",
   description: "Embedded-analytics read model: one row per day (South African time). Counts and rand only: no keys, no ids, nothing that points at a person. This is what an in-product dashboard endpoint reads, never core or raw.",
   bigquery: {
     partitionBy: "day",
-    labels: { product: "shop", layer: "mart", served: "embedded" }
+    labels: { product: "retail", layer: "marts", served: "embedded", managed_by: "dataform" }
   },
   assertions: {
     uniqueKey: ["day"],
@@ -16,8 +16,20 @@ config {
     ]
   },
   columns: {
-    conversion_rate: "Visits that placed an order / all visits (one definition, S10). NULL on a day with no visits.",
-    paid_value_zar: "Totals of orders placed that day and paid by now, before refunds. Moves as later payments land, so the table is rebuilt in full each run."
+    day: "The day, in South African time. The table is partitioned on it.",
+    sessions: "Visits that started that day.",
+    engaged_sessions: "Visits that were engaged (see retail_sessions.is_engaged).",
+    sessions_viewed_product: "Visits that viewed a product.",
+    sessions_added_to_cart: "Visits that added to the cart.",
+    sessions_started_checkout: "Visits that started checkout.",
+    sessions_placed_order: "Visits that placed an order.",
+    conversion_rate: "Visits that placed an order divided by all visits. Empty on a day with no visits.",
+    orders_placed: "Orders created that day.",
+    orders_paid: "Of those, orders paid by now.",
+    paid_value_zar: "Rand total of orders created that day and paid by now, before refunds. Changes as later payments land.",
+    chat_questions: "Questions asked to the assistant.",
+    chat_handoffs: "Assistant questions handed to a person.",
+    whatsapp_opened: "Times the WhatsApp link was opened."
   }
 }
 
@@ -26,17 +38,17 @@ WITH visits AS (
     session_date AS day,
     COUNT(*) AS sessions,
     COUNTIF(is_engaged) AS engaged_sessions,
-${shop.FUNNEL.map(f => `    COUNTIF(${f.step}) AS sessions_${f.step},`).join("\n")}
+${retail.FUNNEL.map(f => `    COUNTIF(${f.step}) AS sessions_${f.step},`).join("\n")}
     SUM(chat_questions) AS chat_questions,
     SUM(chat_handoffs) AS chat_handoffs,
     SUM(whatsapp_opened) AS whatsapp_opened
-  FROM ${ref("shop_sessions")}
+  FROM ${ref("retail_sessions")}
   GROUP BY day
 ),
 
 money AS (
   SELECT
-    DATE(created_at, '${shop.TZ}') AS day,
+    DATE(created_at, '${retail.TZ}') AS day,
     COUNT(*) AS orders_placed,
     COUNTIF(status = 'paid') AS orders_paid,
     SUM(IF(status = 'paid', total, 0)) AS paid_value_zar
@@ -48,7 +60,7 @@ SELECT
   day,
   IFNULL(v.sessions, 0) AS sessions,
   IFNULL(v.engaged_sessions, 0) AS engaged_sessions,
-${shop.FUNNEL.map(f => `  IFNULL(v.sessions_${f.step}, 0) AS sessions_${f.step},`).join("\n")}
+${retail.FUNNEL.map(f => `  IFNULL(v.sessions_${f.step}, 0) AS sessions_${f.step},`).join("\n")}
   SAFE_DIVIDE(v.sessions_placed_order, v.sessions) AS conversion_rate,
   IFNULL(m.orders_placed, 0) AS orders_placed,
   IFNULL(m.orders_paid, 0) AS orders_paid,

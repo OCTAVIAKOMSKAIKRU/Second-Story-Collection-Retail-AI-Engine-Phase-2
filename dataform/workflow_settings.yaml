@@ -1,13 +1,17 @@
-# Second Story analytics: the shop (Retail AI Engine). Dataform core 3.x.
-# Layers: raw (loaded by scripts/export_bigquery.py) -> core (users, sessions, events) -> marts (embedded analytics).
-# Design, security and cost rules: docs/data/ANALYTICS_PLATFORM.md.
 dataformCoreVersion: 3.2.1
-defaultProject: gtm-5vw2v855-zgezz   # synthetic-data project; set the production project in a release config
-defaultLocation: africa-south1        # data stays in South Africa
-defaultDataset: ssc_shop_core
-defaultAssertionDataset: ssc_shop_assertions
+# Production project (decided 2026-12-22). Every dataset and table this repo builds is named for its product,
+# so no other Second Story product or pipeline can collide with it:
+#   datasets  ssc_retail_<layer>   (core, marts, assertions; raw lands in ssc_retail_raw)
+#   tables    retail_<thing>
+# Finance uses finance / ssc_finance_*, Home Discovery home / ssc_home_*. Checked on every push by
+# scripts/check_dataform.py (tests/test_dataform_naming.py and the "Dataform" CI job).
+defaultProject: gtm-5vw2v855-zgezz
+defaultLocation: africa-south1
+defaultDataset: ssc_retail_core
+defaultAssertionDataset: ssc_retail_assertions
 vars:
-  shop_raw_dataset: ssc_shop_synthetic  # where the export is loaded; the raw layer Dataform only reads
-  history_start: "2026-01-01"           # earliest event day read (raw events refuse queries with no date filter)
-  session_gap_minutes: "30"             # a visit ends after this long with no event
-  low_confidence: "0.25"                # same threshold as scripts/events_report.py LOW_CONFIDENCE
+  product: retail
+  raw_dataset: ssc_shop_synthetic  # where the export is loaded. Synthetic until real exports land in ssc_retail_raw.
+  history_start: "2026-01-01"
+  session_gap_minutes: "30"
+  low_confidence: "0.25"

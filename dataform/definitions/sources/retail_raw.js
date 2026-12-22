@@ -1,6 +1,6 @@
 // The raw layer: tables loaded by scripts/export_bigquery.py (allow-listed columns, no personal data).
 // Dataform reads them and never writes them. Schemas: db/bigquery/*.json.
-const raw = dataform.projectConfig.vars.shop_raw_dataset;
+const raw = dataform.projectConfig.vars.raw_dataset;
 
 [
   ["events", "One row per shop event. Partitioned by DAY(ts); every query must filter ts."],
