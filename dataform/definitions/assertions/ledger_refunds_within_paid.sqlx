@@ -1,0 +1,10 @@
+config {
+  type: "assertion",
+  description: "L7 (was a gap in docs/data/ERD.md): money that is out or may go out (requested, approved, pending, complete) never exceeds what was paid on that payment."
+}
+SELECT r.payment_id, SUM(r.amount_cents) AS refund_cents, ANY_VALUE(p.amount_cents) AS paid_cents
+FROM ${ref("refunds")} r
+LEFT JOIN ${ref("payments")} p USING (payment_id)
+WHERE r.status IN ('requested', 'approved', 'pending', 'complete')
+GROUP BY r.payment_id
+HAVING ANY_VALUE(p.status) IS DISTINCT FROM 'paid' OR SUM(r.amount_cents) > ANY_VALUE(p.amount_cents)

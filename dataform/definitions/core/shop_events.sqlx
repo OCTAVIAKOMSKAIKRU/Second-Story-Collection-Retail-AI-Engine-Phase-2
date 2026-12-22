@@ -1,0 +1,69 @@
+config {
+  type: "table",
+  schema: "ssc_shop_core",
+  description: "Every shop event, cleaned and placed in its visit (session_id). One row per event_id. No personal data: browser_key is a one-way hash, chat text is never exported.",
+  bigquery: {
+    partitionBy: "event_date",
+    clusterBy: ["event_type", "browser_key"],
+    labels: { product: "shop", layer: "core" }
+  },
+  assertions: {
+    uniqueKey: ["event_id"],
+    nonNull: ["event_id", "ts", "event_date", "event_type", "frame"],
+    rowConditions: [
+      "session_id IS NOT NULL OR browser_key IS NULL OR is_system",
+      "event_date = DATE(ts, '" + shop.TZ + "')"
+    ]
+  },
+  columns: {
+    event_id: "Dedupe key from the shop (uuid4 hex).",
+    ts: "When it happened, UTC.",
+    event_date: "The day in South African time; the partition.",
+    browser_key: "One-way hash of the browser's session cookie (30-day cookie, so one browser, not one visit).",
+    session_id: "The visit: browser_key plus a sequence number. A new visit starts after session_gap_minutes with no event. NULL for system events and events with no browser.",
+    session_number: "1 for the browser's first visit, 2 for its second, and so on.",
+    is_system: "Written by the server with no shopper behind it (webhooks). Never part of a visit."
+  }
+}
+
+WITH events AS (
+  SELECT
+    event_id, ts, DATE(ts, '${shop.TZ}') AS event_date, event_type, frame,
+    session_key AS browser_key, item_id, order_id, value_zar, confidence, handoff, provider, outcome, reason, lang,
+    kb_version, pipeline_version,
+    event_type IN (${shop.sqlList(shop.SYSTEM_EVENT_TYPES)}) AS is_system
+  FROM ${ref("events")}
+  WHERE ts >= TIMESTAMP('${dataform.projectConfig.vars.history_start}')  -- the raw table refuses a query with no date filter
+  QUALIFY ROW_NUMBER() OVER (PARTITION BY event_id ORDER BY ts) = 1    -- a reloaded day can't double an event
+),
+
+visit_starts AS (
+  -- A visit starts with the browser's first event, or after a gap of session_gap_minutes or more.
+  -- Ties on ts are broken by event_id so every run cuts the same visits (S8 determinism).
+  SELECT
+    event_id,
+    IF(
+      LAG(ts) OVER (PARTITION BY browser_key ORDER BY ts, event_id) IS NULL
+      OR TIMESTAMP_DIFF(ts, LAG(ts) OVER (PARTITION BY browser_key ORDER BY ts, event_id), SECOND)
+         >= ${dataform.projectConfig.vars.session_gap_minutes} * 60,
+      1, 0) AS is_visit_start,
+    browser_key, ts
+  FROM events
+  WHERE browser_key IS NOT NULL AND NOT is_system
+),
+
+numbered AS (
+  SELECT
+    event_id,
+    SUM(is_visit_start) OVER (PARTITION BY browser_key ORDER BY ts, event_id ROWS UNBOUNDED PRECEDING) AS session_number
+  FROM visit_starts
+)
+
+SELECT
+  e.* EXCEPT (browser_key, is_system),
+  e.browser_key,
+  IF(n.session_number IS NULL, NULL, FORMAT('%s-%04d', e.browser_key, n.session_number)) AS session_id,
+  n.session_number,
+  e.is_system
+FROM events e
+LEFT JOIN numbered n USING (event_id)

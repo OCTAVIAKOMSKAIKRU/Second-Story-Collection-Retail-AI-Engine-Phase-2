@@ -1,0 +1,29 @@
+config {
+  type: "table",
+  schema: "ssc_shop_marts",
+  description: "Embedded-analytics read model: how the shop assistant did each day. Same low-confidence threshold as scripts/events_report.py, so the dashboard and the alert agree.",
+  bigquery: {
+    partitionBy: "day",
+    labels: { product: "shop", layer: "mart", served: "embedded" }
+  },
+  assertions: {
+    uniqueKey: ["day", "lang"],
+    rowConditions: ["handoffs <= questions", "low_confidence <= questions"]
+  },
+  columns: {
+    lang: "Language the question was asked in ('en' when not translated).",
+    low_confidence: "Questions answered below the low_confidence var (0.25)."
+  }
+}
+
+SELECT
+  event_date AS day,
+  IFNULL(lang, 'en') AS lang,
+  COUNT(*) AS questions,
+  COUNTIF(handoff) AS handoffs,
+  COUNTIF(confidence < ${dataform.projectConfig.vars.low_confidence}) AS low_confidence,
+  SAFE_DIVIDE(COUNTIF(handoff), COUNT(*)) AS handoff_share,
+  SAFE_DIVIDE(COUNTIF(confidence < ${dataform.projectConfig.vars.low_confidence}), COUNT(*)) AS low_confidence_share
+FROM ${ref("shop_events")}
+WHERE event_type = 'chat_question'
+GROUP BY day, lang

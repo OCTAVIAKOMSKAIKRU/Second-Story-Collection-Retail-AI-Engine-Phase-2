@@ -1,0 +1,73 @@
+config {
+  type: "table",
+  schema: "ssc_shop_core",
+  description: "One row per buyer (user_key = the order's customer_key, a keyed HMAC of the email). Anonymous browsers are NOT users: a browser joins a user only through an order it placed. Nothing here can be turned back into an email without PII_HASH_KEY, which never leaves the shop.",
+  bigquery: {
+    clusterBy: ["user_key"],
+    labels: { product: "shop", layer: "core" }
+  },
+  assertions: {
+    uniqueKey: ["user_key"],
+    nonNull: ["user_key", "first_order_at", "orders_placed"],
+    rowConditions: ["orders_paid <= orders_placed", "paid_value_zar >= 0", "last_order_at >= first_order_at"]
+  },
+  columns: {
+    user_key: "orders.customer_key. Same person, however they typed their email (normalised before hashing).",
+    paid_value_zar: "Order totals of paid orders, before refunds. Refunds are in refunded_zar.",
+    linked_browsers: "Browsers that placed at least one of this buyer's orders (from order_placed events).",
+    first_seen_at: "First event from any linked browser: when this buyer was first seen, not when they first bought.",
+    is_repeat_buyer: "Two or more paid orders (one definition, S10)."
+  }
+}
+
+WITH orders AS (
+  SELECT o.order_id, o.customer_key AS user_key, o.created_at, o.status, o.total
+  FROM ${ref("orders")} o
+  WHERE o.customer_key IS NOT NULL AND o.customer_key != ''   -- exported without PII_HASH_KEY: can't be tied to a buyer
+),
+
+refunded AS (
+  SELECT order_id, SUM(amount_cents) / 100 AS refunded_zar
+  FROM ${ref("refunds")}
+  WHERE status = 'complete'
+  GROUP BY order_id
+),
+
+browsers AS (
+  -- Which browser placed which order. order_placed is written by the shop's order route, in the buyer's browser.
+  SELECT DISTINCT e.order_id, e.browser_key
+  FROM ${ref("shop_events")} e
+  WHERE e.event_type = 'order_placed' AND e.order_id IS NOT NULL AND e.browser_key IS NOT NULL
+),
+
+order_browsers AS (
+  -- One row per order, so an order logged from two browsers can't count twice in the money.
+  SELECT b.order_id, MIN(s.session_start) AS first_seen_at
+  FROM browsers b
+  LEFT JOIN ${ref("shop_sessions")} s ON s.browser_key = b.browser_key
+  GROUP BY b.order_id
+),
+
+user_browsers AS (
+  SELECT o.user_key, COUNT(DISTINCT b.browser_key) AS linked_browsers
+  FROM orders o JOIN browsers b USING (order_id)
+  GROUP BY o.user_key
+)
+
+SELECT
+  o.user_key,
+  MIN(o.created_at) AS first_order_at,
+  MAX(o.created_at) AS last_order_at,
+  COUNT(*) AS orders_placed,
+  COUNTIF(o.status = 'paid') AS orders_paid,
+  COUNTIF(o.status = 'cancelled') AS orders_cancelled,
+  SUM(IF(o.status = 'paid', o.total, 0)) AS paid_value_zar,
+  IFNULL(SUM(r.refunded_zar), 0) AS refunded_zar,
+  COUNTIF(o.status = 'paid') >= 2 AS is_repeat_buyer,
+  IFNULL(ANY_VALUE(ub.linked_browsers), 0) AS linked_browsers,
+  MIN(ob.first_seen_at) AS first_seen_at
+FROM orders o
+LEFT JOIN refunded r USING (order_id)
+LEFT JOIN order_browsers ob USING (order_id)
+LEFT JOIN user_browsers ub USING (user_key)
+GROUP BY o.user_key

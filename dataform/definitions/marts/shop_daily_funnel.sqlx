@@ -1,0 +1,60 @@
+config {
+  type: "table",
+  schema: "ssc_shop_marts",
+  description: "Embedded-analytics read model: one row per day (South African time). Counts and rand only: no keys, no ids, nothing that points at a person. This is what an in-product dashboard endpoint reads, never core or raw.",
+  bigquery: {
+    partitionBy: "day",
+    labels: { product: "shop", layer: "mart", served: "embedded" }
+  },
+  assertions: {
+    uniqueKey: ["day"],
+    nonNull: ["day", "sessions"],
+    rowConditions: [
+      "engaged_sessions <= sessions",
+      "sessions_viewed_product <= sessions",
+      "orders_paid <= orders_placed"
+    ]
+  },
+  columns: {
+    conversion_rate: "Visits that placed an order / all visits (one definition, S10). NULL on a day with no visits.",
+    paid_value_zar: "Totals of orders placed that day and paid by now, before refunds. Moves as later payments land, so the table is rebuilt in full each run."
+  }
+}
+
+WITH visits AS (
+  SELECT
+    session_date AS day,
+    COUNT(*) AS sessions,
+    COUNTIF(is_engaged) AS engaged_sessions,
+${shop.FUNNEL.map(f => `    COUNTIF(${f.step}) AS sessions_${f.step},`).join("\n")}
+    SUM(chat_questions) AS chat_questions,
+    SUM(chat_handoffs) AS chat_handoffs,
+    SUM(whatsapp_opened) AS whatsapp_opened
+  FROM ${ref("shop_sessions")}
+  GROUP BY day
+),
+
+money AS (
+  SELECT
+    DATE(created_at, '${shop.TZ}') AS day,
+    COUNT(*) AS orders_placed,
+    COUNTIF(status = 'paid') AS orders_paid,
+    SUM(IF(status = 'paid', total, 0)) AS paid_value_zar
+  FROM ${ref("orders")}
+  GROUP BY day
+)
+
+SELECT
+  day,
+  IFNULL(v.sessions, 0) AS sessions,
+  IFNULL(v.engaged_sessions, 0) AS engaged_sessions,
+${shop.FUNNEL.map(f => `  IFNULL(v.sessions_${f.step}, 0) AS sessions_${f.step},`).join("\n")}
+  SAFE_DIVIDE(v.sessions_placed_order, v.sessions) AS conversion_rate,
+  IFNULL(m.orders_placed, 0) AS orders_placed,
+  IFNULL(m.orders_paid, 0) AS orders_paid,
+  IFNULL(m.paid_value_zar, 0) AS paid_value_zar,
+  IFNULL(v.chat_questions, 0) AS chat_questions,
+  IFNULL(v.chat_handoffs, 0) AS chat_handoffs,
+  IFNULL(v.whatsapp_opened, 0) AS whatsapp_opened
+FROM visits v
+FULL OUTER JOIN money m USING (day)
