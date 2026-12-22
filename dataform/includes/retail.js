@@ -1,4 +1,4 @@
-// Shared definitions for the shop models. One place per rule (standard S10: one definition per metric).
+// Shared definitions for the retail (shop) models. One place per rule (standard S10: one definition per metric).
 
 // Reports and partitions use South African time; raw timestamps stay UTC.
 const TZ = "Africa/Johannesburg";

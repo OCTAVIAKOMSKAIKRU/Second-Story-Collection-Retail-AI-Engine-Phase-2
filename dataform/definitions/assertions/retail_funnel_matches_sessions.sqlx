@@ -1,11 +1,11 @@
 config {
   type: "assertion",
-  description: "The embedded dashboard and the core tables agree (parity, S7): visits and placed-order visits per day in the mart equal a fresh count from shop_sessions."
+  description: "The embedded dashboard and the core tables agree (parity, S7): visits and placed-order visits per day in the mart equal a fresh count from retail_sessions."
 }
 WITH fresh AS (
   SELECT session_date AS day, COUNT(*) AS sessions, COUNTIF(placed_order) AS placed
-  FROM ${ref("shop_sessions")} GROUP BY day
+  FROM ${ref("retail_sessions")} GROUP BY day
 )
 SELECT f.day, f.sessions, m.sessions AS mart_sessions, f.placed, m.sessions_placed_order AS mart_placed
-FROM fresh f LEFT JOIN ${ref("shop_daily_funnel")} m USING (day)
+FROM fresh f LEFT JOIN ${ref("retail_daily_funnel")} m USING (day)
 WHERE m.day IS NULL OR m.sessions != f.sessions OR m.sessions_placed_order != f.placed

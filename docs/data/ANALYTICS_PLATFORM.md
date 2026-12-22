@@ -1,9 +1,10 @@
 # Second Story analytics platform: endpoints, security and Dataform
 
 **Status (2026-12-22):**
-- **Built and verified:** the Dataform project for the shop (`dataform/`). It compiles, and every model and check was run read-only on the synthetic BigQuery data (section 6).
-- **Designed, not built:** the embedded-analytics endpoint, service accounts, Dataform repository in GCP, schedules, CMEK.
-- **Waiting on you:** the decisions in section 9. Nothing was created in Google Cloud.
+- **Built and verified end to end in BigQuery:** the retail tables and checks, in project `gtm-5vw2v855-zgezz` (production, decided 2026-12-22), from the synthetic export. 17/17 checks pass, and every column has a description (section 6).
+- **Reserved, empty:** the Finance datasets `ssc_finance_raw/core/marts/assertions`, for the Finance MVP repo's own build.
+- **Designed, not built:** the embedded-analytics endpoint, service accounts, Dataform repository and schedule in GCP, budget alert, CMEK.
+- **Waiting on you:** the decisions in section 9.
 
 It builds on what is already on `main`:
 - `docs/data/DATA_PLATFORM_STRATEGY.md`: the policy. The shop is the truth; BigQuery is where we learn; no PII leaves.
@@ -82,50 +83,67 @@ This page doesn't repeat them.
 - **Audit.** BigQuery writes data-access audit logs for queries. *Verify in the console that they're on for the project.* The endpoint's own log records route, role and row count, never the result.
 
 ## 3. Datasets, names and labels
-| Dataset | Written by | Read by | Holds |
-|---|---|---|---|
-| `ssc_shop_raw` (today: `ssc_shop_synthetic`) | loader | Dataform | the export, as loaded |
-| `ssc_shop_core` | Dataform | Dataform, Thabang | `shop_events`, `shop_sessions`, `shop_users` |
-| `ssc_shop_marts` | Dataform | embedded reader, named staff you approve | `shop_daily_funnel`, `shop_assistant_daily` |
-| `ssc_shop_assertions` | Dataform | Thabang | the failing rows of each check |
 
-- Finance and Home Discovery follow the same pattern: `ssc_finance_*` and `ssc_home_*`. Each product gets its own Dataform project folder in its own repo, using this one as the template.
-- Every table carries labels `product`, `layer`, and `served=embedded` on marts. Synthetic data also carries `data_class=synthetic`. Billing reports group cost by these.
-- Region: `africa-south1` (Johannesburg), so data stays in South Africa.
+**One namespace per product.** No product's build can write into another's:
+
+| Product | Repo | Datasets | Tables |
+|---|---|---|---|
+| Retail (the shop) | Retail AI Engine (this repo) | `ssc_retail_raw`, `ssc_retail_core`, `ssc_retail_marts`, `ssc_retail_assertions` | `retail_*` |
+| Finance | Finance MVP | `ssc_finance_raw`, `ssc_finance_core`, `ssc_finance_marts`, `ssc_finance_assertions` (reserved, empty) | `finance_*` |
+| Home Discovery | Home Discovery Tool | `ssc_home_*` (named here, not created) | `home_*` |
+
+- **`ssc_shop_*` is not ours.** Another Dataform project, "second-story-warehouse", built `ssc_shop_core`, `ssc_shop_marts` and `ssc_shop_assertions`, plus `raw_spend`. This repo never writes there. The check below fails the build if anything points at those datasets.
+- **Enforced on every push:** `scripts/check_dataform.py`, run by `tests/test_dataform_naming.py` and the CI job "dataform". It fails the build if:
+  - a table or check is outside `ssc_retail_*` or its name lacks `retail_`;
+  - a table has no description, no column descriptions, or lacks the `product` and `managed_by` labels;
+  - a source is read from anywhere other than `vars.raw_dataset`.
+- **Retail, today:**
+
+  | Dataset | Written by | Read by | Holds |
+  |---|---|---|---|
+  | `ssc_retail_raw` (empty; source today is `ssc_shop_synthetic`) | loader | Dataform | the export, as loaded |
+  | `ssc_retail_core` | Dataform | Dataform, Thabang | `retail_events`, `retail_sessions`, `retail_users` |
+  | `ssc_retail_marts` | Dataform | embedded reader, named staff you approve | `retail_daily_funnel`, `retail_assistant_daily` |
+  | `ssc_retail_assertions` | Dataform | Thabang | one view per check; an empty view means it passed |
+
+- **Readable in the console:** every dataset, table, column and check view has a plain description.
+- **Labels:** `product`, `layer`, `repo`, `managed_by=dataform`, and `served=embedded` on marts. `data_class=synthetic` stays on until real exports replace the synthetic source. Billing reports can group cost by these.
+- **No automatic deletion:** the `ssc_retail_*` and `ssc_finance_*` datasets have no table or partition expiry. `ssc_shop_synthetic` keeps its 60-day expiry.
+- **Region:** `africa-south1` (Johannesburg), so data stays in South Africa.
 
 ## 4. Users, sessions and events: one definition each (S10)
 | Model | One row is | Key | Definition |
 |---|---|---|---|
-| `shop_events` | one event | `event_id` | The raw event, de-duplicated on `event_id` (a reloaded day can't double-count). It is placed in its visit. Webhooks (`webhook_received`/`rejected`) are `is_system` and never join a visit. Staff events have no browser and no visit. |
-| `shop_sessions` | one **visit** | `session_id` = `browser_key-0001` | Events from one browser with less than **30 minutes** between them (`session_gap_minutes`). `browser_key` is the 30-day shop cookie, hashed: one browser, not one visit. That's why visits are cut by the gap. |
-| `shop_users` | one **buyer** | `user_key` = `orders.customer_key` | A user exists only once they place an order. Anonymous browsers are never stitched into people. A browser links to a buyer only through an order it placed. |
+| `retail_events` | one event | `event_id` | The raw event, de-duplicated on `event_id` (a reloaded day can't double-count). It is placed in its visit. Webhooks (`webhook_received`/`rejected`) are `is_system` and never join a visit. Staff events have no browser and no visit. |
+| `retail_sessions` | one **visit** | `session_id` = `browser_key-0001` | Events from one browser with less than **30 minutes** between them (`session_gap_minutes`). `browser_key` is the 30-day shop cookie, hashed: one browser, not one visit. That's why visits are cut by the gap. |
+| `retail_users` | one **buyer** | `user_key` = `orders.customer_key` | A user exists only once they place an order. Anonymous browsers are never stitched into people. A browser links to a buyer only through an order it placed. |
 
 **Metrics, defined once:**
 
 | Metric | Definition | Where |
 |---|---|---|
-| Engaged visit | 2 or more page or product views, or any cart, chat, WhatsApp, checkout or order event | `shop_sessions.is_engaged` |
-| Conversion | visits that placed an order ÷ all visits | `shop_daily_funnel.conversion_rate` |
-| Paid value | totals of orders placed that day and paid by now, before refunds | marts and `shop_users` |
-| Low confidence | assistant answers below 0.25, the same threshold as `scripts/events_report.py`, so the alert and the dashboard agree | `shop_assistant_daily` |
-| Repeat buyer | 2 or more paid orders | `shop_users.is_repeat_buyer` |
+| Engaged visit | 2 or more page or product views, or any cart, chat, WhatsApp, checkout or order event | `retail_sessions.is_engaged` |
+| Conversion | visits that placed an order ÷ all visits | `retail_daily_funnel.conversion_rate` |
+| Paid value | totals of orders placed that day and paid by now, before refunds | marts and `retail_users` |
+| Low confidence | assistant answers below 0.25, the same threshold as `scripts/events_report.py`, so the alert and the dashboard agree | `retail_assistant_daily` |
+| Repeat buyer | 2 or more paid orders | `retail_users.is_repeat_buyer` |
 
 **Duration:** last event minus first event. A one-event visit is 0 seconds, because time on the last page isn't observable. The dashboard must say so rather than call it bounce time.
 
 ## 5. How the queries are written (Thabang's method, applied)
 The query checklist (standards §4) and the forensic method (`QUERY_REVIEW_FORENSIC_TIMELINE.md` §4), in these models:
 
-- **Universe first.** `shop_events` is the one population. Sessions, users and marts all read from it or from the orders snapshot, never from raw a second way.
+- **Universe first.** `retail_events` is the one population. Sessions, users and marts all read from it or from the orders snapshot, never from raw a second way.
 - **Deterministic.** Every window orders by `ts, event_id`. Every "pick one" (landing and exit frame) is `ARRAY_AGG(... ORDER BY ... LIMIT 1)`. The same data always cuts the same visits (S8).
 - **Time stated.** Raw `ts` is UTC. Days are South African time (`Africa/Johannesburg`), and that's the partition.
 - **Unknown isn't zero.** `conversion_rate` is NULL on a day with no visits. A one-event visit's duration is 0 and labelled as such.
 - **Reconcile, then monitor the impossible:**
-  - `ledger_order_totals` (L1, L2)
-  - `ledger_paid_amounts` (L4, L5)
-  - `ledger_piece_sold_once` (L3). It now allows a resale after a restocked return or a cancelled order, which the original `reconcile.sql` check would have flagged.
-  - `ledger_refunds_within_paid` (L7) and `ledger_returns_were_sold` (L8). Both were gaps in the ERD.
-  - `behaviour_meets_money` (L9)
-  - `funnel_matches_sessions`: the dashboard agrees with core.
+  - `retail_ledger_order_totals` (L1, L2)
+  - `retail_ledger_paid_amounts` (L4, L5)
+  - `retail_ledger_piece_sold_once` (L3). It now allows a resale after a restocked return or a cancelled order, which the original `reconcile.sql` check would have flagged.
+  - `retail_ledger_refunds_within_paid` (L7) and `retail_ledger_returns_were_sold` (L8). Both were gaps in the ERD.
+  - `retail_behaviour_meets_money` (L9)
+  - `retail_funnel_matches_sessions`: the dashboard agrees with core.
 - **Pseudonymised output.** No model outputs an email, name, phone, chat text or raw session id.
 
 ## 6. What was verified, 2026-12-22
@@ -135,16 +153,40 @@ The query checklist (standards §4) and the forensic method (`QUERY_REVIEW_FOREN
 | All models + 17 checks run **read-only** on `ssc_shop_synthetic` | **17/17 checks: 0 failing rows.** 37 events → 6 visits → 2 buyers. That matches the synthetic run: 6 browsers, 2 distinct customer keys (ERD §6). Billed 60 MiB: BigQuery's 10 MB minimum for each of the 6 raw tables read (3,952 bytes actually processed). |
 | Session fixture with known answers (S14) | Gap at 29:59 stays one visit, 30:00 starts a new one. Tied timestamps are ordered by `event_id`. A webhook and a staff event make no visit. A 21:59 UTC event is dated by its South African day. All as expected. |
 
-**How it was run:** the compiled SQL with each model inlined as a CTE, because the core tables don't exist yet. The built-in uniqueness and row checks were run in an equivalent combined form, not byte-for-byte as Dataform emits them.
+**How it was run:** the compiled SQL with each model inlined as a CTE, before any tables existed. The built-in uniqueness and row checks were run in an equivalent combined form, not byte-for-byte as Dataform emits them.
+
+**The build, later the same day (2026-12-22):**
+
+| Step | Result |
+|---|---|
+| Datasets | `ssc_retail_raw/core/marts/assertions` and `ssc_finance_raw/core/marts/assertions` created in `africa-south1`, with descriptions and labels and no expiry. Confirmed by reading their settings back. |
+| Tables | `scripts/dataform_build_sql.py` turned the compiled graph into SQL. It produces exactly the SQL that ran (compared statement by statement). 5 tables built, then 17 check views. |
+| Confirmation (`db/bigquery/qa/retail_dataform_checks.sql`, read-only) | **17/17 checks: 0 rows. 0 of 75 columns without a description.** 37 events, 6 visits, 2 buyers. Paid R1 840 three ways: buyers table, dashboard table, and the payments snapshot (= 184 000 paid cents in `reconcile.sql`). |
+| Naming check | `scripts/check_dataform.py --compiled`: passes. Its tests prove it fails on a wrong dataset, `ssc_shop_*`, an unprefixed table, missing labels, and a target in another project. |
+
+- **Why not a real `dataform run`:** this session has no Google Cloud sign-in, only the BigQuery connector. The generator issues the same statements by hand.
+- **One problem hit and fixed:** setting each column's description in its own statement hit BigQuery's limit on table-metadata updates. The generator now sets all of a table's column descriptions in one statement.
+
+**To rebuild** (until the Dataform schedule exists), run each command, then run the two SQL files in BigQuery in order, then the confirmation query:
+
+```bash
+dataform compile dataform --json > graph.json
+```
+```bash
+python scripts/check_dataform.py --compiled graph.json
+```
+```bash
+python scripts/dataform_build_sql.py graph.json build/
+```
 
 **Not verified:**
-- a `dataform run` that creates tables;
+- a `dataform run` from a GCP Dataform repository;
 - the GCP Dataform repository, release and workflow configs, and service accounts;
 - whether Dataform is offered in `africa-south1`. *Check before creating; if it isn't, the repository needs a supported region in the same multi-region policy, which needs a decision.*
 
 ## 7. Cost (cloud optimisation, S9)
 - **Full rebuild, on purpose.** The core tables rebuild in full each run. That's correct by construction and costs almost nothing at this size.
-  - **Switch rule:** when a run's dry-run passes 10 GB, or it runs longer than 10 minutes, make `shop_events` incremental with a 3-day lookback, and rebuild only the visits that touch that window.
+  - **Switch rule:** when a run's dry-run passes 10 GB, or it runs longer than 10 minutes, make `retail_events` incremental with a 3-day lookback, and rebuild only the visits that touch that window.
   - Don't add incremental complexity before it pays.
 - **Partitions and clusters.**
   - Raw `events` refuses any query without a date filter (`require_partition_filter`).
@@ -179,8 +221,9 @@ So nothing here claims to follow it. Share the document, or the points that matt
 (Google also publishes an open-source marketing-mix model called Meridian. It measures media effect on sales, not cloud cost, so I haven't assumed that's what you meant.)
 
 ## 9. Decisions only you can make
-1. **Production project.** Use `gtm-5vw2v855-zgezz` (today's synthetic project), or a new Second Story project with its own billing account?
-2. **Create the GCP pieces:** the datasets in section 3, the three service accounts in section 2, the Dataform repository linked to this GitHub repo, a release config and a daily workflow. This is a cloud-infrastructure change, so it needs your go-ahead.
-3. **CMEK now or later** (section 2, rule 4).
-4. **Dashboard front end:** charts built into each product (full control, no extra licence), or an embedded BI tool (faster, but adds a vendor that processes data). Either way, E4 stays the only door to BigQuery.
-5. **Retention** for real events (section 7).
+1. **Production project: decided 2026-12-22, `gtm-5vw2v855-zgezz`.** Open question: the ID matches the server-side Tag Manager test container GTM-5VW2V855, so it is probably that container's auto-created project (not confirmed). Keep production there, or move to a dedicated Second Story project?
+2. **The remaining GCP pieces:** the three service accounts in section 2, the Dataform repository linked to this GitHub repo, a release config and a daily workflow. Datasets are done. These need someone signed in to Google Cloud.
+3. **Budget alert and query quota:** Billing → Budgets & alerts for the project, alerts at 50/90/100%; a BigQuery "query usage per day" quota for a hard cap. You choose the amounts.
+4. **CMEK now or later** (section 2, rule 4).
+5. **Dashboard front end:** charts built into each product (full control, no extra licence), or an embedded BI tool (faster, but adds a vendor that processes data). Either way, E4 stays the only door to BigQuery.
+6. **Retention** for real events (section 7).

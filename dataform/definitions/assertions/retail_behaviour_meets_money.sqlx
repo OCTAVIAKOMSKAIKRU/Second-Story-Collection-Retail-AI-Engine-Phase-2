@@ -3,6 +3,6 @@ config {
   description: "L9: every order_placed event points at a real order with the same total. Catches events and the orders snapshot drifting apart."
 }
 SELECT e.event_id, e.order_id, e.value_zar, o.total
-FROM ${ref("shop_events")} e
+FROM ${ref("retail_events")} e
 LEFT JOIN ${ref("orders")} o USING (order_id)
 WHERE e.event_type = 'order_placed' AND (o.order_id IS NULL OR o.total != e.value_zar)

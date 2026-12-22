@@ -1,0 +1,72 @@
+config {
+  type: "table",
+  schema: "ssc_retail_core",
+  description: "One row per visit: how it started and ended, how far it got in the journey, and what it bought. Built from retail_events.",
+  bigquery: {
+    partitionBy: "session_date",
+    clusterBy: ["browser_key"],
+    labels: { product: "retail", layer: "core", managed_by: "dataform" }
+  },
+  assertions: {
+    uniqueKey: ["session_id"],
+    nonNull: ["session_id", "browser_key", "session_start", "session_end", "events"],
+    rowConditions: [
+      "session_end >= session_start",
+      "events >= 1",
+      "orders_placed = 0 OR placed_order",
+      "NOT placed_order OR orders_placed >= 1"
+    ]
+  },
+  columns: {
+    session_id: "Unique id of the visit: browser_key plus a number.",
+    browser_key: "One-way hash of the browser's shop cookie.",
+    session_number: "1 for the browser's first visit, 2 for its second, and so on.",
+    session_date: "The day the visit started, in South African time. The table is partitioned on it.",
+    session_start: "Time of the visit's first event, UTC.",
+    session_end: "Time of the visit's last event, UTC.",
+    duration_seconds: "Last event minus first event. A one-event visit is 0: time on the last page can't be observed.",
+    landing_frame: "The screen of the visit's first event (01_Home ... 09_Profile).",
+    exit_frame: "The screen of the visit's last event.",
+    events: "Number of events in the visit.",
+    views: "Page views plus product views.",
+    product_views: "Product pages viewed.",
+    chat_questions: "Questions asked to the shop assistant.",
+    chat_handoffs: "Assistant questions handed to a person.",
+    whatsapp_opened: "Times the WhatsApp link was opened.",
+    viewed_product: "Funnel step 1: viewed at least one product.",
+    added_to_cart: "Funnel step 2: added something to the cart.",
+    started_checkout: "Funnel step 3: started checkout.",
+    placed_order: "Funnel step 4: placed an order.",
+    orders_placed: "Number of orders placed in the visit.",
+    order_value_zar: "Rand total of orders placed in the visit (placed, not necessarily paid). Paid money is in retail_users and the marts.",
+    order_ids: "The orders placed in the visit.",
+    is_engaged: "Engaged visit: 2 or more page or product views, or any cart, chat, WhatsApp, checkout or order event."
+  }
+}
+
+SELECT
+  session_id,
+  ANY_VALUE(browser_key) AS browser_key,
+  ANY_VALUE(session_number) AS session_number,
+  DATE(MIN(ts), '${retail.TZ}') AS session_date,
+  MIN(ts) AS session_start,
+  MAX(ts) AS session_end,
+  TIMESTAMP_DIFF(MAX(ts), MIN(ts), SECOND) AS duration_seconds,
+  ARRAY_AGG(frame ORDER BY ts, event_id LIMIT 1)[OFFSET(0)] AS landing_frame,
+  ARRAY_AGG(frame ORDER BY ts DESC, event_id DESC LIMIT 1)[OFFSET(0)] AS exit_frame,
+  COUNT(*) AS events,
+  COUNTIF(event_type IN ('page_view', 'product_view')) AS views,
+  COUNTIF(event_type = 'product_view') AS product_views,
+  COUNTIF(event_type = 'chat_question') AS chat_questions,
+  COUNTIF(event_type = 'chat_question' AND handoff) AS chat_handoffs,
+  COUNTIF(event_type = 'whatsapp_opened') AS whatsapp_opened,
+${retail.FUNNEL.map(f => `  LOGICAL_OR(event_type IN (${retail.sqlList(f.types)})) AS ${f.step},`).join("\n")}
+  COUNTIF(event_type = 'order_placed') AS orders_placed,
+  IFNULL(SUM(IF(event_type = 'order_placed', value_zar, 0)), 0) AS order_value_zar,
+  ARRAY_AGG(DISTINCT IF(event_type = 'order_placed', order_id, NULL) IGNORE NULLS) AS order_ids,
+  (COUNTIF(event_type IN ('page_view', 'product_view')) >= 2
+   OR LOGICAL_OR(event_type IN ('add_to_cart', 'chat_question', 'whatsapp_opened', 'checkout_started', 'order_placed')))
+    AS is_engaged
+FROM ${ref("retail_events")}
+WHERE session_id IS NOT NULL
+GROUP BY session_id

@@ -31,3 +31,30 @@ jobs:
         run: pip install -r requirements.txt -r requirements-dev.txt
       - name: Catalogue gates, assistant, orders, event pipeline
         run: python -m pytest -q
+
+  dataform:
+    # Compiles the Dataform project and checks every action builds in this product's own namespace
+    # (ssc_retail_* / retail_*), with descriptions and labels. Compile only: no Google credentials, nothing runs in GCP.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-python@7f4fc3e22c37d6ff65e88745f38bd3157c663f7c # v4
+        with:
+          python-version: '3.12'
+      - name: Install the Dataform CLI (exact version, Apache-2.0, from npm)
+        run: npm install --no-save --prefix "$RUNNER_TEMP/df" @dataform/cli@3.2.1
+      - name: Compile
+        run: |
+          "$RUNNER_TEMP/df/node_modules/.bin/dataform" compile dataform --json > "$RUNNER_TEMP/graph.json"
+          python - "$RUNNER_TEMP/graph.json" <<'PY'
+          import json, sys
+          g = json.load(open(sys.argv[1]))
+          errors = g.get("graphErrors", {}).get("compilationErrors", [])
+          for e in errors:
+              print(e.get("fileName"), e.get("message"))
+          print(len(g.get("tables", [])), "tables,", len(g.get("assertions", [])), "assertions")
+          sys.exit(1 if errors or not g.get("tables") else 0)
+          PY
+      - name: Namespace, descriptions and labels
+        run: python scripts/check_dataform.py --compiled "$RUNNER_TEMP/graph.json"
