@@ -1,0 +1,8 @@
+config {
+  type: "assertion",
+  description: "L8 (was a gap): every return names a piece that was in that order."
+}
+SELECT r.return_id, r.order_id, r.item_id
+FROM ${ref("returns")} r
+LEFT JOIN ${ref("order_items")} i ON i.order_id = r.order_id AND i.item_id = r.item_id
+WHERE i.item_id IS NULL

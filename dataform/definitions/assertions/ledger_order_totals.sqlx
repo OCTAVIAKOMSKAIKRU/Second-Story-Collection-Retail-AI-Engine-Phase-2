@@ -1,0 +1,8 @@
+config {
+  type: "assertion",
+  description: "L1 + L2 (docs/data/ERD.md): total = subtotal + delivery_fee, and subtotal = the sum of the order's pieces. Returns the orders that break it; any row fails the run."
+}
+SELECT o.order_id, o.subtotal, o.delivery_fee, o.total, i.items_zar
+FROM ${ref("orders")} o
+LEFT JOIN (SELECT order_id, SUM(price_zar) AS items_zar FROM ${ref("order_items")} GROUP BY order_id) i USING (order_id)
+WHERE o.total != o.subtotal + o.delivery_fee OR o.subtotal != IFNULL(i.items_zar, -1)

@@ -1,0 +1,3 @@
+# Never commit credentials or installed packages.
+.df-credentials.json
+node_modules/
