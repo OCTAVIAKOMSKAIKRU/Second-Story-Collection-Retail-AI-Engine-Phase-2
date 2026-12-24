@@ -94,3 +94,23 @@ def test_every_named_check_is_in_the_confirmation_query():
     sql = (ROOT / "db" / "bigquery" / "qa" / "retail_dataform_checks.sql").read_text()
     names = {p.stem for p in (ROOT / "dataform" / "definitions" / "assertions").glob("*.sqlx")}
     assert names == {n for n in names if f"ssc_retail_assertions.{n}`" in sql}
+
+
+def test_every_check_reports_how_many_rows_it_checked():
+    """Proof rule P2 (second-story-warehouse, docs/STANDARDS.md): "zero violations out of N", never a bare zero."""
+    sql = (ROOT / "db" / "bigquery" / "qa" / "retail_dataform_checks.sql").read_text()
+    checks = sql.split("WITH checks AS (")[1].split("readable AS (")[0]
+    views = re.findall(r"ssc_retail_assertions\.(\w+)`\)", checks)
+    rows = re.findall(r"ssc_retail_assertions\.\w+`\)(?: AS violations)?,\n    \(SELECT .+\)(?: AS checked)?, '[a-z_ ]+'", checks)
+    assert len(views) == len(set(views)) == len(rows) == 20
+    assert "'NOT TESTED'" in sql
+
+
+def test_marts_carry_proof_columns_that_must_be_zero():
+    """Proof rule P3: the reconciliation sits next to the figure, and a NULL fails it too."""
+    marts = ROOT / "dataform" / "definitions" / "marts"
+    for mart, columns in {"retail_daily_funnel": ["paid_recon_cents", "orders_unmatched"],
+                          "retail_assistant_daily": ["questions_recon"]}.items():
+        text = (marts / f"{mart}.sqlx").read_text()
+        for c in columns:
+            assert f'"IFNULL({c}, 1) = 0"' in text and f'{c}: "Proof, must be 0' in text and f"AS {c}" in text
