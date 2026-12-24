@@ -149,7 +149,7 @@ The query checklist (standards §4) and the forensic method (`QUERY_REVIEW_FOREN
     - `retail_event_types_known`: no event type outside `store/events.py`.
     - `retail_source_matches_core` (L10): events, orders and paid rand are equal in the export, core and the dashboard.
     - `retail_ledger_order_totals` and `retail_behaviour_meets_money` now fail on a missing amount. Before, a NULL passed.
-- **Proof next to the figure** (rules P2 and P3 of the warehouse standard). *In the code; not yet built in BigQuery.*
+- **Proof next to the figure** (rules P2 and P3 of the warehouse standard). Built in BigQuery on 2026-12-24 (two marts and their row checks).
   - The confirmation query reports each check as "0 violations out of N", with `PASS`, `FAIL` or `NOT TESTED` (N is 0, so the check proved nothing).
   - Three columns must always be 0, and the row checks fail if they aren't or are missing: `retail_daily_funnel.paid_recon_cents` (paid orders against payments), `retail_daily_funnel.orders_unmatched` (orders without exactly one `order_placed` event) and `retail_assistant_daily.questions_recon` (questions against the raw export).
   - They are for reviewers. A dashboard endpoint must name the columns it reads, never `SELECT *`.
