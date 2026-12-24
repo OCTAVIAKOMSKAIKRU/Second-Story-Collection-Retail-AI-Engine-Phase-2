@@ -5,4 +5,7 @@ config {
 SELECT o.order_id, o.subtotal, o.delivery_fee, o.total, i.items_zar
 FROM ${ref("orders")} o
 LEFT JOIN (SELECT order_id, SUM(price_zar) AS items_zar FROM ${ref("order_items")} GROUP BY order_id) i USING (order_id)
-WHERE o.total != o.subtotal + o.delivery_fee OR o.subtotal != IFNULL(i.items_zar, -1)
+-- A missing amount is a failure, not a pass: with != a NULL would make the whole test NULL and the order would slip through.
+WHERE o.delivery_fee IS NULL
+   OR o.total IS DISTINCT FROM o.subtotal + o.delivery_fee
+   OR o.subtotal IS DISTINCT FROM IFNULL(i.items_zar, -1)

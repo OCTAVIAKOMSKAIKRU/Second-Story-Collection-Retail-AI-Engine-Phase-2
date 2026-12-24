@@ -3,10 +3,13 @@
 Runs without Node: the CI "Dataform" job adds the same check on the real compiled graph.
 """
 import importlib.util
+import re
 import shutil
 from pathlib import Path
 
 import pytest
+
+from store.events import EVENT_TYPES
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("check_dataform", ROOT / "scripts" / "check_dataform.py")
@@ -78,3 +81,16 @@ def test_compiled_targets_outside_the_namespace_fail(project):
     assert any("other-project" in p for p in problems)
     assert any("ssc_retail_assertions" in p for p in problems)
     assert any("declared source" in p for p in problems)
+
+
+def test_event_types_match_the_shop():
+    """retail_event_types_known is only right while its list equals the shop's own."""
+    js = (ROOT / "dataform" / "includes" / "retail.js").read_text()
+    block = re.search(r"const EVENT_TYPES = \[(.*?)\];", js, flags=re.S).group(1)
+    assert sorted(re.findall(r'"([a-z_]+)"', block)) == sorted(EVENT_TYPES)
+
+
+def test_every_named_check_is_in_the_confirmation_query():
+    sql = (ROOT / "db" / "bigquery" / "qa" / "retail_dataform_checks.sql").read_text()
+    names = {p.stem for p in (ROOT / "dataform" / "definitions" / "assertions").glob("*.sqlx")}
+    assert names == {n for n in names if f"ssc_retail_assertions.{n}`" in sql}
