@@ -144,6 +144,11 @@ The query checklist (standards §4) and the forensic method (`QUERY_REVIEW_FOREN
   - `retail_ledger_refunds_within_paid` (L7) and `retail_ledger_returns_were_sold` (L8). Both were gaps in the ERD.
   - `retail_behaviour_meets_money` (L9)
   - `retail_funnel_matches_sessions`: the dashboard agrees with core.
+  - Added 2026-12-24, **not yet created in BigQuery** (they need a rebuild, §6):
+    - `retail_orders_have_one_event` (L9 from the order's side): every order has exactly one `order_placed` event.
+    - `retail_event_types_known`: no event type outside `store/events.py`.
+    - `retail_source_matches_core` (L10): events, orders and paid rand are equal in the export, core and the dashboard.
+    - `retail_ledger_order_totals` and `retail_behaviour_meets_money` now fail on a missing amount. Before, a NULL passed.
 - **Pseudonymised output.** No model outputs an email, name, phone, chat text or raw session id.
 
 ## 6. What was verified, 2026-12-22

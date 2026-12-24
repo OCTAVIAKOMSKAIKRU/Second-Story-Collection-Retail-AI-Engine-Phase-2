@@ -5,4 +5,4 @@ config {
 SELECT e.event_id, e.order_id, e.value_zar, o.total
 FROM ${ref("retail_events")} e
 LEFT JOIN ${ref("orders")} o USING (order_id)
-WHERE e.event_type = 'order_placed' AND (o.order_id IS NULL OR o.total != e.value_zar)
+WHERE e.event_type = 'order_placed' AND (o.order_id IS NULL OR o.total IS DISTINCT FROM e.value_zar)  -- an event with no value fails too

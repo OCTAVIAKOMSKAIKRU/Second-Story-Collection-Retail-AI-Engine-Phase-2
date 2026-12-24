@@ -1,0 +1,25 @@
+config {
+  type: "assertion",
+  description: "Nothing lost between the export and the tables built from it (L10): distinct events, orders and paid rand are equal in the source, core and the dashboard. Also fails when the source was reloaded with different totals and the tables were not rebuilt."
+}
+WITH counts AS (
+  SELECT 'events in retail_events' AS what,
+    (SELECT COUNT(DISTINCT event_id) FROM ${ref("events")}
+     WHERE ts >= TIMESTAMP('${dataform.projectConfig.vars.history_start}')) AS source_n,
+    (SELECT COUNT(*) FROM ${ref("retail_events")}) AS built_n
+  UNION ALL
+  SELECT 'orders with a buyer in retail_users',
+    (SELECT COUNT(*) FROM ${ref("orders")} WHERE customer_key IS NOT NULL AND customer_key != ''),
+    (SELECT IFNULL(SUM(orders_placed), 0) FROM ${ref("retail_users")})
+  UNION ALL
+  SELECT 'orders in retail_daily_funnel',
+    (SELECT COUNT(*) FROM ${ref("orders")}),
+    (SELECT IFNULL(SUM(orders_placed), 0) FROM ${ref("retail_daily_funnel")})
+  UNION ALL
+  SELECT 'paid rand in retail_daily_funnel',
+    (SELECT IFNULL(SUM(total), 0) FROM ${ref("orders")} WHERE status = 'paid'),
+    (SELECT IFNULL(SUM(paid_value_zar), 0) FROM ${ref("retail_daily_funnel")})
+)
+SELECT what, source_n, built_n, source_n - built_n AS missing
+FROM counts
+WHERE source_n != built_n
