@@ -92,7 +92,7 @@ This page doesn't repeat them.
 | Finance | Finance MVP | `ssc_finance_raw`, `ssc_finance_core`, `ssc_finance_marts`, `ssc_finance_assertions` (reserved, empty) | `finance_*` |
 | Home Discovery | Home Discovery Tool | `ssc_home_*` (named here, not created) | `home_*` |
 
-- **`ssc_shop_*` is not ours.** Another Dataform project, "second-story-warehouse", built `ssc_shop_core`, `ssc_shop_marts` and `ssc_shop_assertions`, plus `raw_spend`. This repo never writes there. The check below fails the build if anything points at those datasets.
+- **`ssc_shop_*` is not ours.** Another Dataform project, "second-story-warehouse", built `ssc_shop_core`, `ssc_shop_marts` and `ssc_shop_assertions`, plus `raw_spend`. Its shop tables and views were dropped on 2026-12-24, when Retail became the only owner of the shop's tables; the three datasets remain, empty. This repo never writes there. The check below fails the build if anything points at those datasets.
 - **Enforced on every push:** `scripts/check_dataform.py`, run by `tests/test_dataform_naming.py` and the CI job "dataform". It fails the build if:
   - a table or check is outside `ssc_retail_*` or its name lacks `retail_`;
   - a table has no description, no column descriptions, or lacks the `product` and `managed_by` labels;
