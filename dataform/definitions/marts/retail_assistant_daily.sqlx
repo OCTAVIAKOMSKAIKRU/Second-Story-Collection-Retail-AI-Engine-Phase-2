@@ -8,7 +8,7 @@ config {
   },
   assertions: {
     uniqueKey: ["day", "lang"],
-    rowConditions: ["handoffs <= questions", "low_confidence <= questions"]
+    rowConditions: ["handoffs <= questions", "low_confidence <= questions", "IFNULL(questions_recon, 1) = 0"]
   },
   columns: {
     day: "The day, in South African time. The table is partitioned on it.",
@@ -17,18 +17,40 @@ config {
     handoffs: "Questions handed to a person.",
     low_confidence: "Questions answered with confidence below 0.25, the same threshold as the shop's alert.",
     handoff_share: "handoffs divided by questions.",
-    low_confidence_share: "low_confidence divided by questions."
+    low_confidence_share: "low_confidence divided by questions.",
+    questions_recon: "Proof, must be 0: questions minus the distinct questions in the raw export for that day and language. For reviewers, not for a dashboard."
   }
 }
 
+WITH built AS (
+  SELECT
+    event_date AS day,
+    IFNULL(lang, 'en') AS lang,
+    COUNT(*) AS questions,
+    COUNTIF(handoff) AS handoffs,
+    COUNTIF(confidence < ${dataform.projectConfig.vars.low_confidence}) AS low_confidence
+  FROM ${ref("retail_events")}
+  WHERE event_type = 'chat_question'
+  GROUP BY day, lang
+),
+
+exported AS (
+  -- Counted again from the raw export. Only for the proof column: every other number comes from retail_events.
+  SELECT DATE(ts, '${retail.TZ}') AS day, IFNULL(lang, 'en') AS lang, COUNT(DISTINCT event_id) AS questions
+  FROM ${ref("events")}
+  WHERE ts >= TIMESTAMP('${dataform.projectConfig.vars.history_start}') AND event_type = 'chat_question'
+  GROUP BY day, lang
+)
+
+-- FULL JOIN: a day or language that was lost completely still gets a row (0 questions, questions_recon below 0).
 SELECT
-  event_date AS day,
-  IFNULL(lang, 'en') AS lang,
-  COUNT(*) AS questions,
-  COUNTIF(handoff) AS handoffs,
-  COUNTIF(confidence < ${dataform.projectConfig.vars.low_confidence}) AS low_confidence,
-  SAFE_DIVIDE(COUNTIF(handoff), COUNT(*)) AS handoff_share,
-  SAFE_DIVIDE(COUNTIF(confidence < ${dataform.projectConfig.vars.low_confidence}), COUNT(*)) AS low_confidence_share
-FROM ${ref("retail_events")}
-WHERE event_type = 'chat_question'
-GROUP BY day, lang
+  day,
+  lang,
+  IFNULL(b.questions, 0) AS questions,
+  IFNULL(b.handoffs, 0) AS handoffs,
+  IFNULL(b.low_confidence, 0) AS low_confidence,
+  SAFE_DIVIDE(b.handoffs, b.questions) AS handoff_share,
+  SAFE_DIVIDE(b.low_confidence, b.questions) AS low_confidence_share,
+  IFNULL(b.questions, 0) - IFNULL(x.questions, 0) AS questions_recon
+FROM built b
+FULL OUTER JOIN exported x USING (day, lang)

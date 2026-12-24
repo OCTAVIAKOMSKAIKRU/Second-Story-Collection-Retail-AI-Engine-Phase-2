@@ -12,7 +12,9 @@ config {
     rowConditions: [
       "engaged_sessions <= sessions",
       "sessions_viewed_product <= sessions",
-      "orders_paid <= orders_placed"
+      "orders_paid <= orders_placed",
+      "IFNULL(paid_recon_cents, 1) = 0",
+      "IFNULL(orders_unmatched, 1) = 0"
     ]
   },
   columns: {
@@ -27,6 +29,8 @@ config {
     orders_placed: "Orders created that day.",
     orders_paid: "Of those, orders paid by now.",
     paid_value_zar: "Rand total of orders created that day and paid by now, before refunds. Changes as later payments land.",
+    paid_recon_cents: "Proof, must be 0: paid_value_zar in cents minus the paid payments of the same orders. For reviewers, not for a dashboard.",
+    orders_unmatched: "Proof, must be 0: orders created that day without exactly one order_placed event. For reviewers, not for a dashboard.",
     chat_questions: "Questions asked to the assistant.",
     chat_handoffs: "Assistant questions handed to a person.",
     whatsapp_opened: "Times the WhatsApp link was opened."
@@ -46,13 +50,30 @@ ${retail.FUNNEL.map(f => `    COUNTIF(${f.step}) AS sessions_${f.step},`).join("
   GROUP BY day
 ),
 
+-- One row per order before the join, so two payments or two events can't multiply an order's total.
+paid AS (
+  SELECT order_id, SUM(amount_cents) AS paid_cents
+  FROM ${ref("payments")} WHERE status = 'paid' GROUP BY order_id
+),
+
+placed AS (
+  SELECT order_id, COUNT(*) AS placed_events
+  FROM ${ref("retail_events")} WHERE event_type = 'order_placed' GROUP BY order_id
+),
+
 money AS (
   SELECT
-    DATE(created_at, '${retail.TZ}') AS day,
+    DATE(o.created_at, '${retail.TZ}') AS day,
     COUNT(*) AS orders_placed,
-    COUNTIF(status = 'paid') AS orders_paid,
-    SUM(IF(status = 'paid', total, 0)) AS paid_value_zar
-  FROM ${ref("orders")}
+    COUNTIF(o.status = 'paid') AS orders_paid,
+    SUM(IF(o.status = 'paid', o.total, 0)) AS paid_value_zar,
+    SUM(IF(o.status = 'paid', o.total * 100, 0)) - SUM(IFNULL(p.paid_cents, 0)) AS paid_recon_cents,
+    -- Orders are counted, not subtracted: a lost event and a doubled one on the same day would cancel out.
+    COUNTIF(o.created_at >= TIMESTAMP('${dataform.projectConfig.vars.history_start}')  -- retail_events starts here too
+            AND IFNULL(e.placed_events, 0) != 1) AS orders_unmatched
+  FROM ${ref("orders")} o
+  LEFT JOIN paid p USING (order_id)
+  LEFT JOIN placed e USING (order_id)
   GROUP BY day
 )
 
@@ -65,6 +86,8 @@ ${retail.FUNNEL.map(f => `  IFNULL(v.sessions_${f.step}, 0) AS sessions_${f.step
   IFNULL(m.orders_placed, 0) AS orders_placed,
   IFNULL(m.orders_paid, 0) AS orders_paid,
   IFNULL(m.paid_value_zar, 0) AS paid_value_zar,
+  IF(m.day IS NULL, 0, m.paid_recon_cents) AS paid_recon_cents,   -- a day with no orders has nothing to reconcile
+  IF(m.day IS NULL, 0, m.orders_unmatched) AS orders_unmatched,
   IFNULL(v.chat_questions, 0) AS chat_questions,
   IFNULL(v.chat_handoffs, 0) AS chat_handoffs,
   IFNULL(v.whatsapp_opened, 0) AS whatsapp_opened

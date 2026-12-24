@@ -8,7 +8,7 @@ check views second, so a table build that fails stops before any check is replac
     python scripts/dataform_build_sql.py graph.json out/           # writes out/1_tables.sql, out/2_checks.sql
 
 Then run 1_tables.sql, then 2_checks.sql, in BigQuery (location africa-south1), and confirm with
-db/bigquery/qa/retail_dataform_checks.sql: every check must be 0.
+db/bigquery/qa/retail_dataform_checks.sql: no check may say FAIL (NOT TESTED means it had no rows to check).
 
 What it does, so the console reads clearly:
 - tables get the model's description, partitioning, clustering and labels, plus data_class=synthetic while the
