@@ -1,10 +1,18 @@
 config {
   type: "assertion",
-  description: "L7 (was a gap in docs/data/ERD.md): money that is out or may go out (requested, approved, pending, complete) never exceeds what was paid on that payment."
+  description: "L7: money that is out or may go out (requested, approved, pending, complete) never exceeds what was paid on that payment, is more than zero, and belongs to the same order as the payment. Lists every live refund that breaks this."
 }
-SELECT r.payment_id, SUM(r.amount_cents) AS refund_cents, ANY_VALUE(p.amount_cents) AS paid_cents
-FROM ${ref("refunds")} r
-LEFT JOIN ${ref("payments")} p USING (payment_id)
-WHERE r.status IN ('requested', 'approved', 'pending', 'complete')
-GROUP BY r.payment_id
-HAVING ANY_VALUE(p.status) IS DISTINCT FROM 'paid' OR SUM(r.amount_cents) > ANY_VALUE(p.amount_cents)
+WITH live AS (
+  SELECT
+    r.refund_id, r.order_id, r.payment_id, r.amount_cents,
+    p.order_id AS payment_order_id, p.status AS payment_status, p.amount_cents AS paid_cents,
+    SUM(r.amount_cents) OVER (PARTITION BY r.payment_id) AS refund_cents
+  FROM ${ref("refunds")} r
+  LEFT JOIN ${ref("payments")} p ON p.payment_id = r.payment_id
+  WHERE r.status IN ('requested', 'approved', 'pending', 'complete')
+)
+SELECT * FROM live
+WHERE payment_status IS DISTINCT FROM 'paid'
+   OR payment_order_id IS DISTINCT FROM order_id   -- retail_users adds refunds up by order: a wrong one lands on another buyer
+   OR amount_cents IS NULL OR amount_cents <= 0
+   OR refund_cents > paid_cents

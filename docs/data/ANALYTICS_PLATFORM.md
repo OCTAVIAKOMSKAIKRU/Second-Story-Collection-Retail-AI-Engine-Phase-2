@@ -142,6 +142,8 @@ The query checklist (standards §4) and the forensic method (`QUERY_REVIEW_FOREN
   - `retail_ledger_paid_amounts` (L4, L5)
   - `retail_ledger_piece_sold_once` (L3). It now allows a resale after a restocked return or a cancelled order, which the original `reconcile.sql` check would have flagged.
   - `retail_ledger_refunds_within_paid` (L7) and `retail_ledger_returns_were_sold` (L8). Both were gaps in the ERD.
+    - Stricter in the code since 2026-12-24, *not yet replaced in BigQuery*. Refunds: also a refund against another order's payment, and an amount that is missing, zero or negative. Returns: also an unpaid order, and the same piece returned twice.
+    - `scripts/dataform_fault_test.py` runs both against made-up good and bad rows: in SQLite on every push, and in BigQuery by hand.
   - `retail_behaviour_meets_money` (L9)
   - `retail_funnel_matches_sessions`: the dashboard agrees with core.
   - Added 2026-12-24 and created in BigQuery the same day (views only, no table was rebuilt):

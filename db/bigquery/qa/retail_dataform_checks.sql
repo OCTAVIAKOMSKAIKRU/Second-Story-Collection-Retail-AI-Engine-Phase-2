@@ -18,7 +18,7 @@ WITH checks AS (
   UNION ALL SELECT 'retail_ledger_piece_sold_once', (SELECT COUNT(*) FROM `gtm-5vw2v855-zgezz.ssc_retail_assertions.retail_ledger_piece_sold_once`),
     (SELECT COUNT(DISTINCT i.item_id) FROM `gtm-5vw2v855-zgezz.ssc_shop_synthetic.order_items` i JOIN `gtm-5vw2v855-zgezz.ssc_shop_synthetic.orders` o USING (order_id) WHERE o.status != 'cancelled'), 'pieces in live orders'
   UNION ALL SELECT 'retail_ledger_refunds_within_paid', (SELECT COUNT(*) FROM `gtm-5vw2v855-zgezz.ssc_retail_assertions.retail_ledger_refunds_within_paid`),
-    (SELECT COUNT(DISTINCT payment_id) FROM `gtm-5vw2v855-zgezz.ssc_shop_synthetic.refunds` WHERE status IN ('requested', 'approved', 'pending', 'complete')), 'payments with a refund'
+    (SELECT COUNT(*) FROM `gtm-5vw2v855-zgezz.ssc_shop_synthetic.refunds` WHERE status IN ('requested', 'approved', 'pending', 'complete')), 'live refunds'
   UNION ALL SELECT 'retail_ledger_returns_were_sold', (SELECT COUNT(*) FROM `gtm-5vw2v855-zgezz.ssc_retail_assertions.retail_ledger_returns_were_sold`),
     (SELECT COUNT(*) FROM `gtm-5vw2v855-zgezz.ssc_shop_synthetic.returns`), 'returns'
   UNION ALL SELECT 'retail_orders_have_one_event', (SELECT COUNT(*) FROM `gtm-5vw2v855-zgezz.ssc_retail_assertions.retail_orders_have_one_event`),

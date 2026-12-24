@@ -104,8 +104,8 @@ Each rule is an equation. It is enforced where data is written, and checked agai
 | L4 | At most one successful payment per order | partial unique index `one_paid_payment_per_order` | `paid_amount_mismatch` |
 | L5 | Paid cents = `total × 100`; unpaid orders hold no paid cents | settlement compares amounts | `paid_amount_mismatch` |
 | L6 | A provider callback counts once | `UNIQUE (provider, provider_ref)` | n/a (ids aren't exported) |
-| L7 | Refunds ≤ what was paid, with two people or a flagged single approver | `request_refund` refuses more than paid minus already refunded; `approve_refund` needs a second person or a flagged single approver | *gap:* no BigQuery check yet (no refunds in the synthetic run) |
-| L8 | A return names an item that was actually sold | FK `(order_id, item_id) → order_items` | *gap:* not yet re-checked |
+| L7 | Refunds ≤ what was paid, with two people or a flagged single approver | `request_refund` refuses more than paid minus already refunded; `approve_refund` needs a second person or a flagged single approver | `retail_ledger_refunds_within_paid` checks the amounts, not who approved. Tested on made-up rows only (no refunds in the synthetic run) |
+| L8 | A return names an item that was actually sold | FK `(order_id, item_id) → order_items` | `retail_ledger_returns_were_sold`. Tested on made-up rows only (no returns in the synthetic run) |
 | L9 | Every `order_placed` event points at a real order of the same value | event written by the order route | `order_event_mismatch` |
 | L10 | Nothing lost in transit | `manifest.json` counts + `sum_total_zar` + `sum_paid_cents` | the eight count/total checks |
 | L11 | One person = one key, however they type their email | `privacy.pii_key` normalises, then keyed HMAC | `distinct_customer_keys` |
@@ -218,7 +218,7 @@ backfill ► reload one day: events$YYYYMMDD --replace   idempotent, the partiti
 - the `bq load … events$YYYYMMDD --replace` command that the export prints. This session had no `gcloud` login.
 - the backfill path end to end.
 - scheduled runs.
-- L7 and L8 checks in BigQuery.
+- L7 and L8 checks in BigQuery on exported refunds and returns (there are none yet).
 - the sandbox-versus-billing status of the project.
 
 ## 7. Phase 3 key note (S-keys)
