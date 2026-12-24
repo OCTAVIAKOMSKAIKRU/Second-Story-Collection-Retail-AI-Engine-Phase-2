@@ -1,8 +1,16 @@
 config {
   type: "assertion",
-  description: "L8 (was a gap): every return names a piece that was in that order."
+  description: "L8: every return names a piece that was in that order, the order was paid, and a piece comes back at most once per order (rejected requests don't count)."
 }
-SELECT r.return_id, r.order_id, r.item_id
-FROM ${ref("returns")} r
-LEFT JOIN ${ref("order_items")} i ON i.order_id = r.order_id AND i.item_id = r.item_id
-WHERE i.item_id IS NULL
+WITH checked AS (
+  SELECT
+    r.return_id, r.order_id, r.item_id, r.status,
+    EXISTS (SELECT 1 FROM ${ref("order_items")} i WHERE i.order_id = r.order_id AND i.item_id = r.item_id) AS in_order,
+    EXISTS (SELECT 1 FROM ${ref("payments")} p WHERE p.order_id = r.order_id AND p.status = 'paid') AS order_paid,
+    SUM(CASE WHEN r.status = 'rejected' THEN 0 ELSE 1 END) OVER (PARTITION BY r.order_id, r.item_id) AS live_returns
+  FROM ${ref("returns")} r
+)
+SELECT * FROM checked
+WHERE NOT in_order
+   OR NOT order_paid
+   OR (live_returns > 1 AND status != 'rejected')
