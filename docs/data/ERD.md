@@ -104,8 +104,8 @@ Each rule is an equation. It is enforced where data is written, and checked agai
 | L4 | At most one successful payment per order | partial unique index `one_paid_payment_per_order` | `paid_amount_mismatch` |
 | L5 | Paid cents = `total × 100`; unpaid orders hold no paid cents | settlement compares amounts | `paid_amount_mismatch` |
 | L6 | A provider callback counts once | `UNIQUE (provider, provider_ref)` | n/a (ids aren't exported) |
-| L7 | Refunds ≤ what was paid, with two people or a flagged single approver | `request_refund` refuses more than paid minus already refunded; `approve_refund` needs a second person or a flagged single approver | `retail_ledger_refunds_within_paid` checks the amounts, not who approved. Tested on made-up rows only (no refunds in the synthetic run) |
-| L8 | A return names an item that was actually sold | FK `(order_id, item_id) → order_items` | `retail_ledger_returns_were_sold`. Tested on made-up rows only (no returns in the synthetic run) |
+| L7 | Refunds ≤ what was paid, with two people or a flagged single approver | `request_refund` refuses more than paid minus already refunded; `approve_refund` needs a second person or a flagged single approver | `retail_ledger_refunds_within_paid` checks the amounts, not who approved. Fault-tested, and passes on the synthetic refunds |
+| L8 | A return names an item that was actually sold | FK `(order_id, item_id) → order_items` | `retail_ledger_returns_were_sold`. Fault-tested, and passes on the synthetic returns |
 | L9 | Every `order_placed` event points at a real order of the same value | event written by the order route | `order_event_mismatch` |
 | L10 | Nothing lost in transit | `manifest.json` counts + `sum_total_zar` + `sum_paid_cents` | the eight count/total checks |
 | L11 | One person = one key, however they type their email | `privacy.pii_key` normalises, then keyed HMAC | `distinct_customer_keys` |
@@ -211,6 +211,7 @@ backfill ► reload one day: events$YYYYMMDD --replace   idempotent, the partiti
 - **Data.** A synthetic run made by driving the real app: 3 fake shoppers at example.com and 3 browse-only visitors, with 37 events, 3 orders (R2 180), 2 paid (184 000 cents) and 2 fulfilments. One shopper typed their email in two different ways, and it still produced one `customer_key`.
 - **Loading.** Tables were created with `CREATE TABLE … AS SELECT` from the export lines, with schemas taken from `db/bigquery/*.json`.
 - **Reconciliation.** `reconcile.sql`: **16/16 PASS**.
+- **Refunds and returns, added 2026-12-24.** 3 refunds (R180 complete, R300 requested, R890 rejected) and 2 returns (one restocked, one received), made with the shop's own refund and return functions in a throwaway database, then inserted by hand. They carry nearly the same timestamp, and their `refund_updated` and `return_updated` events were not added. `reconcile.sql` now expects 3 and 2.
 - **Partition guard.** Querying `events` without a date filter was refused, as designed.
 - **Labels and expiry.** Every table has the label `data_class=synthetic`. The six order tables expire on 2027-02-13. The `events` table shows no table expiry. Treat it as a cleanup item.
 
@@ -218,7 +219,7 @@ backfill ► reload one day: events$YYYYMMDD --replace   idempotent, the partiti
 - the `bq load … events$YYYYMMDD --replace` command that the export prints. This session had no `gcloud` login.
 - the backfill path end to end.
 - scheduled runs.
-- L7 and L8 checks in BigQuery on exported refunds and returns (there are none yet).
+- refund and return events in BigQuery, and refunds and returns loaded by the export itself.
 - the sandbox-versus-billing status of the project.
 
 ## 7. Phase 3 key note (S-keys)
