@@ -91,6 +91,10 @@ RULES = {
         "ops", URGENT, "Shop checks failed on GitHub",
         "Tests or the nightly build check failed on main. Open the run link, find the first failing step, and "
         "don't deploy until it's green."),
+    "warehouse_checks_failed": Rule(
+        "data", URGENT, "The retail warehouse checks found a problem",
+        "Don't trust the dashboards until this is explained. FAIL: open the view of that name in ssc_retail_assertions "
+        "to see the rows. NOT TESTED: a table it reads is empty. Anything else: docs/data/WAREHOUSE_CHECKS.md."),
 }
 TEST_RULE = "test"
 
