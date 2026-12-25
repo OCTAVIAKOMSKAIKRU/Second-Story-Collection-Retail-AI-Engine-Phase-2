@@ -192,6 +192,8 @@ python scripts/check_dataform.py --compiled graph.json
 python scripts/dataform_build_sql.py graph.json build/
 ```
 
+**Written, not switched on:** a daily read-only run of the confirmation query from GitHub Actions, with an email on a problem ([WAREHOUSE_CHECKS.md](WAREHOUSE_CHECKS.md)).
+
 **Not verified:**
 - a `dataform run` from a GCP Dataform repository;
 - the GCP Dataform repository, release and workflow configs, and service accounts;

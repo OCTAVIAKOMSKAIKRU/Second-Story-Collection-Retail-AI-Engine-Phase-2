@@ -97,7 +97,8 @@ missing or Gmail refuses them. The first email may land in spam: mark it "Not sp
 
 - **Shop tests or the bot training fail on main:** emails both of you with the run link and which workflow failed.
 - **Nightly at 05:17 SAST:** runs `scripts/validate_local.py` and emails you if it fails.
-- **Run workflow:** `send-test-email` or `nightly-check`, on demand.
+- **Once a day:** runs the warehouse checks in BigQuery and emails you on a problem. Off until it is set up: [WAREHOUSE_CHECKS.md](../data/WAREHOUSE_CHECKS.md).
+- **Run workflow:** `send-test-email`, `nightly-check`, `warehouse-checks` or `warehouse-self-test`, on demand.
 
 Scheduled and `workflow_run` triggers only start once this file is on `main`. Without the secrets, the
 failure job writes a warning in the run instead of emailing.
