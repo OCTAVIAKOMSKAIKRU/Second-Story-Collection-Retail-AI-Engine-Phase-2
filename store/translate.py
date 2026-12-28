@@ -17,6 +17,7 @@ Settings (all unset = off; values are never logged or printed):
                             on cost while pricing is unconfirmed, not a number from Botlhale
 """
 import json
+import math
 import os
 import re
 import threading
@@ -93,10 +94,14 @@ class MonthlyBudget:
 
 
 class RateLimit:
-    """At most `count` translated messages per browser session per `window` seconds (in memory)."""
+    """At most `count` calls per key per `window` seconds, kept in memory (used for translation and /chat).
 
-    def __init__(self, count=12, window=600, clock=time.time):
-        self.count, self.window, self.clock = count, window, clock
+    Memory stays bounded: at most `max_keys` keys are kept. Idle keys go first; if every key is busy (for
+    example a client that drops its cookie on every call), the least recently seen keys are dropped.
+    """
+
+    def __init__(self, count=12, window=600, clock=time.time, max_keys=10000):
+        self.count, self.window, self.clock, self.max_keys = count, window, clock, max_keys
         self.hits = defaultdict(deque)
         self._lock = threading.Lock()
 
@@ -109,10 +114,23 @@ class RateLimit:
             if len(q) >= self.count:
                 return False
             q.append(now)
-            if len(self.hits) > 10000:  # don't grow without bound on a long-running process
+            if len(self.hits) > self.max_keys:
                 for k in [k for k, v in self.hits.items() if not v or v[-1] <= now - self.window]:
                     del self.hits[k]
+                if len(self.hits) > self.max_keys:  # all busy: keep the most recently seen 90 percent
+                    keep = int(self.max_keys * 0.9)
+                    for k in sorted(self.hits, key=lambda k: self.hits[k][-1])[:len(self.hits) - keep]:
+                        del self.hits[k]
             return True
+
+    def retry_after(self, key):
+        """Whole seconds until `key` may call again; 0 if it may call now."""
+        now = self.clock()
+        with self._lock:
+            q = self.hits.get(key or "anon")
+            if not q or len(q) < self.count:
+                return 0
+            return max(1, math.ceil(q[0] + self.window - now))
 
 
 class BotlhaleTranslator:
