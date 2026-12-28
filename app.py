@@ -15,6 +15,9 @@ Settings (environment variables, all optional):
   ACCOUNTS_ENABLED  1 = shoppers can keep their pieces on any device, signing in by email link (store/accounts.py).
                     Needs PII_HASH_KEY, and ACCOUNTS_DEMO=1 (links shown on /account/outbox, nothing emailed)
                     or Gmail sending (ALERT_SMTP_*) with an https PUBLIC_BASE_URL. Off if anything is missing.
+  TRUSTED_PROXIES   how many reverse proxies (or load balancers) sit in front of the shop and overwrite
+                    X-Forwarded-For/-Proto/-Host; 0 or unset = none, the client's address is the connection's
+                    (docs/security/SECURITY_TESTING.md section 11)
   HOST              address to listen on (default 127.0.0.1; the Docker image sets 0.0.0.0 inside the container)
 
 Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, context_echo}.
@@ -31,6 +34,7 @@ from datetime import date, timedelta
 
 from flask import Flask, abort, g, jsonify, redirect, render_template, request
 from flask_cors import CORS
+from werkzeug.middleware.proxy_fix import ProxyFix
 
 from store import reporting
 from store.accounts import AccountError, DemoOutbox, accounts_from_env
@@ -54,6 +58,17 @@ FORWARDING_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP")
 CHAT_MAX_BYTES = 16 * 1024
 CHAT_SESSION_LIMIT = (30, 5 * 60)   # questions per browser session per 5 minutes
 CHAT_ADDRESS_LIMIT = (120, 5 * 60)  # per client address: households and offices share one
+MAX_TRUSTED_PROXIES = 5
+
+
+def trusted_proxies_from_env(value):
+    """(count, problem). A missing or invalid value means no trusted proxy: forwarding headers stay untrusted."""
+    value = (value or "").strip()
+    if not value:
+        return 0, None
+    if not value.isdigit() or int(value) > MAX_TRUSTED_PROXIES:
+        return 0, f"TRUSTED_PROXIES must be a whole number from 0 to {MAX_TRUSTED_PROXIES}"
+    return int(value), None
 TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is echoed into the page
     "sent": "Test email sent. Check both inboxes, and the spam folder the first time.",
     "not_configured": "Not sent: finish steps 1 and 2 first.",
@@ -67,6 +82,12 @@ TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is ec
 def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_providers=None, alert_notifier=None,
                translator=None, accounts_env=None, link_sender=None):
     app = Flask(__name__)
+    proxies, proxies_problem = trusted_proxies_from_env(os.getenv("TRUSTED_PROXIES"))
+    if proxies_problem:
+        app.logger.warning("forwarding headers stay untrusted: %s", proxies_problem)
+    if proxies:  # take the client's address, scheme and host from the last `proxies` hops the proxies added
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies, x_host=proxies)
+    app.config["TRUSTED_PROXIES"] = proxies
     store = load_store()  # fails loudly if a catalogue gate fails
     if whatsapp_number is None:  # env overrides the number in store facts; "" switches WhatsApp off (tests)
         whatsapp_number = os.getenv("WHATSAPP_NUMBER") or (store.facts.get("contact") or {}).get("whatsapp")
@@ -670,7 +691,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         if (request.content_length or 0) > CHAT_MAX_BYTES:
             return chat_too_large()
         # Per session and per address: a client that drops cookies gets a new session on every call.
-        # remote_addr only: X-Forwarded-For is set by the caller and can't be trusted here.
+        # remote_addr is the connection's address, or with TRUSTED_PROXIES set, the address the proxy saw.
         by_session, by_address = app.config["CHAT_LIMITS"]
         keys = ((by_session, "sid:" + session_id()), (by_address, "ip:" + str(request.remote_addr)))
         allowed = [limiter.allow(key) for limiter, key in keys]
