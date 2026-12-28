@@ -563,7 +563,12 @@
     say("user", q);
     busy(true);
     post("/chat", { message: q, frame: frame, product_id: productId || null }).then(function (r) {
-      if (!r.ok) { say("bot", "Sorry, I couldn't answer that just now."); return; }
+      if (!r.ok) {
+        // 429 (asking too fast) and 413 (too long) carry a message written for the shopper.
+        var known = (r.status === 429 || r.status === 413) && r.body && r.body.message;
+        say("bot", known ? String(r.body.message) : "Sorry, I couldn't answer that just now.");
+        return;
+      }
       say("bot", r.body.reply, r.body);
     }).catch(function () { say("bot", "I couldn't reach the shop. Please try again."); })
       .then(function () { busy(false); });

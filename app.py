@@ -21,6 +21,7 @@ Phase 2 contract kept: POST /chat {message, frame, product} -> {status, reply, c
 """
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import sys
@@ -40,7 +41,7 @@ from store.knowledge import Assistant
 from store.orders import OrderBook, OrderError
 from store import refunds as refund_flow
 from store.payments import PaymentError, providers_from_env
-from store.translate import LANGUAGES, MultilingualAssistant, translator_from_env
+from store.translate import LANGUAGES, MultilingualAssistant, RateLimit, translator_from_env
 from store.whatsapp import wa_link
 
 SESSION_COOKIE = "ss_sid"
@@ -48,6 +49,11 @@ ACCOUNT_COOKIE = "ss_acc"  # separate from the shop session: set only by a used 
 OPS_COOKIE = "ss_ops"
 OPS_MAX_FAILURES, OPS_LOCKOUT_SECONDS = 5, 15 * 60
 FORWARDING_HEADERS = ("X-Forwarded-For", "Forwarded", "X-Real-IP")
+# /chat limits (docs/security/SECURITY_TESTING.md section 10). A message is at most 500 characters; 16 KB is
+# room for that with any language's characters, and is checked before the body is read.
+CHAT_MAX_BYTES = 16 * 1024
+CHAT_SESSION_LIMIT = (30, 5 * 60)   # questions per browser session per 5 minutes
+CHAT_ADDRESS_LIMIT = (120, 5 * 60)  # per client address: households and offices share one
 TEST_MESSAGES = {  # fixed text per outcome: nothing from the query string is echoed into the page
     "sent": "Test email sent. Check both inboxes, and the spam folder the first time.",
     "not_configured": "Not sent: finish steps 1 and 2 first.",
@@ -78,9 +84,11 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         app.logger.warning("accounts stay off: %s", accounts_off_reason)
     outbox = DemoOutbox()
     app.config.update(STORE=store, ASSISTANT=assistant, ORDERS=orders, EVENTS=events, PAYMENTS=providers,
-                      ALERTS=alerts, ACCOUNTS=accounts, ACCOUNTS_MODE=accounts_mode, OUTBOX=outbox, JSON_SORT_KEYS=False)
+                      ALERTS=alerts, ACCOUNTS=accounts, ACCOUNTS_MODE=accounts_mode, OUTBOX=outbox, JSON_SORT_KEYS=False,
+                      CHAT_LIMITS=(RateLimit(*CHAT_SESSION_LIMIT), RateLimit(*CHAT_ADDRESS_LIMIT)))
 
     origins = [o.strip() for o in os.getenv("ALLOWED_ORIGINS", "").split(",") if o.strip()]
+    cross_site_ok = {o.rstrip("/") for o in origins}
     if origins:  # Phase 2 allowed every origin; now only those named
         CORS(app, resources={r"/chat": {"origins": origins}})
 
@@ -650,9 +658,41 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
         result = alerts.send_test(who="the staff alerts page")  # synchronous: the person waits for the answer
         return redirect(f"/ops/alerts?test={result['outcome']}#step-4", code=303)
 
+    def chat_too_large():
+        return jsonify(status="error", message="That message is too long."), 413
+
     @app.post("/chat")
     def chat():
-        data = request.get_json(silent=True)
+        # Checked in this order, before the body is read or anything is logged.
+        origin = (request.headers.get("Origin") or "").rstrip("/")
+        if not same_origin() and origin not in cross_site_ok:
+            return jsonify(status="error", message="This request isn't allowed from another site."), 403
+        if (request.content_length or 0) > CHAT_MAX_BYTES:
+            return chat_too_large()
+        # Per session and per address: a client that drops cookies gets a new session on every call.
+        # remote_addr only: X-Forwarded-For is set by the caller and can't be trusted here.
+        by_session, by_address = app.config["CHAT_LIMITS"]
+        keys = ((by_session, "sid:" + session_id()), (by_address, "ip:" + str(request.remote_addr)))
+        allowed = [limiter.allow(key) for limiter, key in keys]
+        if not all(allowed):
+            wait = max(limiter.retry_after(key) for limiter, key in keys)
+            resp = jsonify(status="rate_limited",
+                           message="You're asking faster than we can answer. Please wait a minute and try again.")
+            resp.headers["Retry-After"] = str(wait)
+            return resp, 429
+        # Read at most one byte past the limit: a chunked body has no Content-Length to check up front.
+        raw = b""
+        while len(raw) <= CHAT_MAX_BYTES:
+            chunk = request.stream.read(CHAT_MAX_BYTES + 1 - len(raw))
+            if not chunk:
+                break
+            raw += chunk
+        if len(raw) > CHAT_MAX_BYTES:
+            return chat_too_large()
+        try:
+            data = json.loads(raw) if request.is_json else None
+        except ValueError:
+            data = None
         if not isinstance(data, dict) or not str(data.get("message") or "").strip():
             return jsonify(status="error", message="No message"), 400
         frame = data.get("frame") if data.get("frame") in FRAMES else "01_Home"

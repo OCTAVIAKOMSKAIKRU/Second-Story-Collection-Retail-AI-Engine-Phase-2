@@ -14,11 +14,18 @@ import hmac
 import os
 import re
 
+# Every quantifier is bounded, so a long hostile input costs linear time. Lookarounds instead of \b, so
+# a number glued to letters ("ID:9001015009087x") is still caught. Synthetic examples only in tests.
 _PATTERNS = [
-    ("[email]", re.compile(r"[\w.+-]+@[\w-]+\.[\w.-]+")),
-    # Card-like and SA ID numbers (13 digits) before phone numbers, so long runs aren't half-matched.
-    ("[number]", re.compile(r"\b(?:\d[ -]?){13,19}\b")),
-    ("[phone]", re.compile(r"(?:\+27|\b0)[ -]?\d{2}[ -]?\d{3}[ -]?\d{4}\b")),
+    ("[email]", re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}")),
+    # Card-like and SA ID numbers (13 to 19 digits, spaces or hyphens allowed) before phone numbers.
+    ("[number]", re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")),
+    # SA phone numbers: 0, 27, +27 or +27 (0); then 2, 3 and 4 digits, with spaces, dots, hyphens or brackets.
+    ("[phone]", re.compile(r"(?<![\w+])(?:\+?27[ .-]?(?:\(0\)[ .-]?)?|\(?0)\(?\d{2}\)?[ .-]?\d{3}[ .-]?\d{4}(?!\d)")),
+    # Bank accounts named as such, even short ones: "acc 1234567", "account no: 12 3456 7890".
+    ("[number]", re.compile(r"(?i)\b(?:acc(?:ount)?|acct|a/c)(?:[ .]{0,2}(?:no|number|nr))?[\s:.#-]{0,4}\d(?:[ -]?\d){5,19}(?!\d)")),
+    # Any other run of 9 or more digits. Prices, dates, sizes and item or order numbers stay shorter.
+    ("[number]", re.compile(r"(?<!\d)\d{9,40}(?!\d)")),
 ]
 MAX_LOGGED_CHARS = 200
 

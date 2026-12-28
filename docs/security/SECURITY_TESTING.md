@@ -212,3 +212,35 @@ OWASP ASVS 5.0 requirement 7.1.1 asks that these values are written down, with r
 **Still true:** the token remains single use and lasts 15 minutes. Old `?t=` links keep working until they expire, so no email already sent breaks.
 
 **Not tested yet:** an email client opening the link in an in-app browser that strips fragments. Check this with Gmail on Android and iOS during the Phase 3 test-user round.
+
+## 10. The shop assistant's endpoint: origin, size and rate limits (2026-12-28)
+
+`POST /chat` checks each of these before it reads the message or logs anything. Guidance followed:
+the OWASP cheat sheets on Denial of Service (rate limits, request size), CSRF Prevention (check the
+`Origin` header), Input Validation (size limits before parsing) and Logging (remove personal data
+before recording).
+
+| Check | Rule | Answer |
+|---|---|---|
+| Origin | Same site, no `Origin` header (non-browser clients), or an origin listed in `ALLOWED_ORIGINS` | 403 otherwise |
+| Size | At most 16 KB, including bodies sent without `Content-Length` (read with a hard cap) | 413 otherwise |
+| Per browser session | 30 questions per 5 minutes | 429 with `Retry-After` |
+| Per client address | 120 questions per 5 minutes, so dropping the cookie doesn't reset the count | 429 with `Retry-After` |
+
+- The size limit applies to `/chat` only. Checkout, account forms and payment webhooks are unchanged.
+- A refused call is not logged as a question. The chat panel shows the 429 message.
+- Limits are kept in memory per server process (`store.translate.RateLimit`), with at most 10 000 keys
+  each. They reset when the process restarts and are not shared between processes.
+- **The address is `request.remote_addr` only.** `X-Forwarded-For` is set by the caller and isn't trusted.
+  **Behind a reverse proxy or load balancer, every shopper arrives from the proxy's address and shares
+  one limit of 120 per 5 minutes.** Before hosting behind a proxy, configure trusted-proxy handling
+  (for example Werkzeug's `ProxyFix` with the exact number of proxies) and recheck this limit.
+- The limits are a first line against floods, not a replacement for limits at the host or network edge.
+
+**Redaction** (`store/privacy.redact`, used for logs, alerts and text sent for translation) now also
+covers SA numbers written with brackets, dots or a leading `27`, `+27 (0)`, ID numbers glued to letters,
+bank account numbers named as such, and any run of 9 or more digits. Prices (R12 500), item and order
+numbers, dates and sizes stay readable. Every pattern is bounded; 200 000 hostile characters are
+redacted in well under a second.
+
+**Proof:** `tests/test_chat_hardening.py` (29 tests, synthetic data only).
