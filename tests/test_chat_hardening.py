@@ -60,6 +60,12 @@ def test_large_chunked_chat_body_without_length_is_refused(app, client):
     assert chat_events(app) == []
 
 
+def test_deeply_nested_json_is_a_bad_request_not_a_crash(app, client):
+    r = client.post("/chat", data="[" * 16000, content_type="application/json")
+    assert r.status_code == 400
+    assert chat_events(app) == []
+
+
 def test_the_size_limit_is_for_chat_only(client):
     # A large form elsewhere is judged on its content, never refused for its size.
     r = client.post("/checkout", data={"name": "Test Shopper", "notes": "n" * (CHAT_MAX_BYTES * 2)})
@@ -133,6 +139,8 @@ def test_retry_after_counts_down():
     "account no: 12345678",
     "0821234567",
     "+27 82 123 4567",
+    "083/123/4567",
+    "0 8 2 1 2 3 4 5 6 7",
 ])
 def test_redact_removes_numbers_that_identify_people(text):
     out = redact(text)
@@ -147,6 +155,8 @@ def test_redact_removes_numbers_that_identify_people(text):
     "Delivered on 2026-12-16 at 14:30",
     "Will a 120 x 80 cm rug fit?",
     "Size 38 shoes, 2 pairs",
+    "Ordered 16/12/2026, delivered 23/12/2026",
+    "Grades 1 2 3 4 5 on a 0 to 5 scale",
 ])
 def test_redact_keeps_shop_words_readable(text):
     assert redact(text) == text

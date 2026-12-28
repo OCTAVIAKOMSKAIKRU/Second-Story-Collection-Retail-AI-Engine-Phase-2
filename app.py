@@ -691,7 +691,7 @@ def create_app(store_db=None, events_dir=None, whatsapp_number=None, payment_pro
             return chat_too_large()
         try:
             data = json.loads(raw) if request.is_json else None
-        except ValueError:
+        except (ValueError, RecursionError):  # RecursionError: deeply nested brackets
             data = None
         if not isinstance(data, dict) or not str(data.get("message") or "").strip():
             return jsonify(status="error", message="No message"), 400

@@ -20,8 +20,10 @@ _PATTERNS = [
     ("[email]", re.compile(r"[\w.+-]{1,64}@[\w-]{1,63}\.[\w.-]{1,190}")),
     # Card-like and SA ID numbers (13 to 19 digits, spaces or hyphens allowed) before phone numbers.
     ("[number]", re.compile(r"(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)")),
-    # SA phone numbers: 0, 27, +27 or +27 (0); then 2, 3 and 4 digits, with spaces, dots, hyphens or brackets.
-    ("[phone]", re.compile(r"(?<![\w+])(?:\+?27[ .-]?(?:\(0\)[ .-]?)?|\(?0)\(?\d{2}\)?[ .-]?\d{3}[ .-]?\d{4}(?!\d)")),
+    # SA phone numbers: 0, 27, +27 or +27 (0); then 2, 3 and 4 digits, with spaces, dots, slashes, hyphens
+    # or brackets. Then a 0 and nine digits each after one space ("0 8 2 1 2 3 4 5 6 7").
+    ("[phone]", re.compile(r"(?<![\w+])(?:\+?27[ ./-]?(?:\(0\)[ ./-]?)?|\(?0)\(?\d{2}\)?[ ./-]?\d{3}[ ./-]?\d{4}(?!\d)")),
+    ("[phone]", re.compile(r"(?<![\w+])0(?: \d){9}(?![\d])")),
     # Bank accounts named as such, even short ones: "acc 1234567", "account no: 12 3456 7890".
     ("[number]", re.compile(r"(?i)\b(?:acc(?:ount)?|acct|a/c)(?:[ .]{0,2}(?:no|number|nr))?[\s:.#-]{0,4}\d(?:[ -]?\d){5,19}(?!\d)")),
     # Any other run of 9 or more digits. Prices, dates, sizes and item or order numbers stay shorter.
