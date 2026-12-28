@@ -231,10 +231,9 @@ before recording).
 - A refused call is not logged as a question. The chat panel shows the 429 message.
 - Limits are kept in memory per server process (`store.translate.RateLimit`), with at most 10 000 keys
   each. They reset when the process restarts and are not shared between processes.
-- **The address is `request.remote_addr` only.** `X-Forwarded-For` is set by the caller and isn't trusted.
-  **Behind a reverse proxy or load balancer, every shopper arrives from the proxy's address and shares
-  one limit of 120 per 5 minutes.** Before hosting behind a proxy, configure trusted-proxy handling
-  (for example Werkzeug's `ProxyFix` with the exact number of proxies) and recheck this limit.
+- **The address is `request.remote_addr`.** By default `X-Forwarded-For` is set by the caller and isn't
+  trusted, so behind a reverse proxy every shopper shares the proxy's address and one limit of 120 per
+  5 minutes. Set `TRUSTED_PROXIES` when hosting behind one (section 11).
 - The limits are a first line against floods, not a replacement for limits at the host or network edge.
 
 **Redaction** (`store/privacy.redact`, used for logs, alerts and text sent for translation) now also
@@ -244,3 +243,30 @@ numbers, dates and sizes stay readable. Every pattern is bounded; 200 000 hostil
 redacted in well under a second.
 
 **Proof:** `tests/test_chat_hardening.py` (29 tests, synthetic data only).
+
+## 11. Hosting behind a reverse proxy: `TRUSTED_PROXIES` (2026-12-28)
+
+Set `TRUSTED_PROXIES` to the exact number of proxies or load balancers between the internet and the shop
+(usually `1`). The shop then takes the client's address, scheme (`https`) and host from the last that many
+entries of `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Host` (Werkzeug's `ProxyFix`).
+
+| Unset or `0` (default) | Set to the right count |
+|---|---|
+| Every shopper shares the proxy's address: one chat limit, one staff-login lockout | Each shopper has their own limit and lockout |
+| Behind a proxy that ends TLS, an `https` page's `Origin` doesn't match, so `/chat` answers 403 | `Origin` is compared with the address the shopper used |
+| Session cookies aren't marked `Secure` behind a TLS proxy | Marked `Secure` |
+
+**Rules before setting it:**
+- **The shop must be reachable only through the proxy.** If it can be reached directly, a caller can write
+  their own forwarding headers and choose any address.
+- **The proxy must overwrite or append these headers, never pass the client's through unchecked.** nginx:
+  `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for; proxy_set_header X-Forwarded-Proto $scheme;
+  proxy_set_header X-Forwarded-Host $host;`. Hosted platforms (Cloud Run, Render, Fly.io and others)
+  document how many hops they add: check before choosing the number.
+- **Too high a number** lets a shopper choose their address by adding entries. **Too low** counts the
+  proxy instead. A value other than a whole number from 0 to 5 is ignored, with a warning in the log.
+- Staff pages (`/ops`) and demo sign-in still refuse any request that carries forwarding headers, whatever
+  this setting: through a proxy, staff sign in with `OPS_KEY`.
+
+**Proof:** `tests/test_trusted_proxies.py` (15 cases, synthetic addresses). **Not yet checked:** a real
+proxy in front of the shop; do that with the host chosen in step E, and recheck the limits there.
