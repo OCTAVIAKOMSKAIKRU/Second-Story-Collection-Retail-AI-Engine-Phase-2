@@ -25,7 +25,7 @@ from store.catalog import ROOT
 from store.shop_tools import DEICTIC, POLICY, ShopTools
 from store.whatsapp import wa_digits, wa_link
 
-RETRIEVER_VERSION = "retr-v2"  # v2: live-data tools ahead of retrieval
+RETRIEVER_VERSION = "retr-v3"  # v2: live-data tools ahead of retrieval. v3: listings need a name or tag word; "2nd hand" = used; holds go to a person
 INTENTS_PATH = os.path.join(ROOT, "data", "basic_ecom.json")
 MIN_SCORE = 0.18        # below this the assistant hands off (tuned in tests/test_assistant.py)
 ITEM_MIN_SCORE = 0.13   # an item match must be at least this strong to be suggested
@@ -37,6 +37,13 @@ PAGE_ITEM_CONFIDENCE = 1.0
 # Condition words shoppers use that the grading fact's keywords don't cover ("does it work?", "is it new?").
 CONDITION_EXTRA = ("work working works tested test new old function functional condition wear worn stain flaw "
                    "defect fault chip crack tear hole clean smell fade scuff mark pilling broken")
+# How shoppers say "used" (the grading fact's own word). Applied to the question only, never to listings, so
+# "Hand-thrown Stoneware Jug" doesn't answer "is it 2nd hand?".
+USED = re.compile(r"\b(2nd|second)[\s-]?hand\b|\bpre[\s-]?(owned|loved)\b", re.I)
+# Asking us to keep a piece aside ("hold it till month end", lay-by). The shop has no holds policy yet
+# (docs/assistant/AGENTIC_READINESS.md, section 5), so a person answers; retrieval matched "month" to the warranty.
+HOLD = re.compile(r"\b(hold|keep|put|set|save) (it|this|that|one)( one)?( aside| away| back)? (for me|till|until|untill)\b|"
+                  r"\blay[- ]?(by|away)\b", re.I)
 NEW_QUESTION = re.compile(r"\b(brand[- ]new|new|unused|never used)\b", re.I)
 # "How old is it?" is about age, which listings don't record: "old" alone doesn't make a condition question.
 AGE_WORDS = {"old"}
@@ -202,7 +209,9 @@ class Assistant:
                                 "how we grade, or delivery.", [], 1.0)
 
         product = self.store.items.get(product_id) if product_id else None
-        hits = self.search(message)
+        if HOLD.search(message):
+            return self._handoff(0.0, shown_question or message, product)
+        hits = self.search(USED.sub("used", message))
         top_fact = next(((d, s) for k, d, s in hits if k == "fact"), (None, 0.0))
         top_item = next(((d, s) for k, d, s in hits if k == "item"), (None, 0.0))
         item_hits = [(d, s) for k, d, s in hits if k == "item" and s >= ITEM_MIN_SCORE]
@@ -266,6 +275,11 @@ class Assistant:
         if best_kind == "item" and item_hits and about_page_item and best_id != product["id"]:
             # A vague question on a product page matched some other listing: don't answer about the wrong piece.
             return self._handoff(best_score, shown_question or message, product)
+        # A listing is suggested only when the question shares a word with its name or tags: words that match
+        # only its story ("work", "region", "last") are no reason to show it ("what if it stops working").
+        asked = set(tokens(message))
+        item_hits = [(d, s) for d, s in item_hits
+                     if asked & set(tokens(self.store.items[d]["title"] + " " + self.store.items[d].get("tags", "")))]
         if best_kind == "item" and item_hits:
             items = [self.store.items[d] for d, _ in item_hits]
             available = [i for i in items if self.tools.availability(i["id"]) == "available"][:MAX_ITEMS]

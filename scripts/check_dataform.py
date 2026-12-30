@@ -4,9 +4,9 @@ Every Second Story product owns one namespace, so two products' builds (or two p
 write into each other's tables:
 
     product   datasets               tables
-    retail    ssc_retail_<layer>     retail_<thing>      this repo (the shop)
-    finance   ssc_finance_<layer>    finance_<thing>     Finance MVP
-    home      ssc_home_<layer>       home_<thing>        Home Discovery
+    retail    ssc_retail_<layer>     retail_<thing>      this repo (the shop), in gtm-5vw2v855-zgezz
+    home      homes_<layer>          homes_<thing>       Home Discovery's own warehouse/, same project
+    finance   finance_<layer>        finance_<thing>     Finance MVP's own warehouse/, in its own project
 
 Layers: raw, core, marts, assertions. ssc_shop_* belongs to another Dataform project ("second-story-warehouse") and
 must never be a target here.
