@@ -125,7 +125,7 @@ curl -s -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H 
 ```
 
 **10. Prove it**
-1. In the console: BigQuery → Dataform → `retail` → Release configurations → `nightly` → **New compilation**. It must finish with no errors and 22 actions, as in CI.
+1. In the console: BigQuery → Dataform → `retail` → Release configurations → `nightly` → **New compilation**. It must finish with no errors, with 5 tables and 20 assertions (CI printed the same on 2026-12-30; console counts can also include source declarations).
 2. Workflow configurations → `nightly` → **Execute**.
 3. Run `db/bigquery/qa/retail_dataform_checks.sql`. Every check must read `PASS`.
 
