@@ -58,3 +58,26 @@ jobs:
           PY
       - name: Namespace, descriptions and labels
         run: python scripts/check_dataform.py --compiled "$RUNNER_TEMP/graph.json"
+
+  dataform-release:
+    # Publishes dataform/ as the top of the branch dataform-release, which the GCP Dataform repository reads
+    # (docs/data/DATAFORM_GCP_SETUP.md, step 8). Only on main, only after the tests and the compile pass.
+    # Fast-forward only; nothing is published when dataform/ hasn't changed. No Google credentials.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, dataform]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write  # this job only: to push the release branch
+    concurrency:
+      group: dataform-release
+      cancel-in-progress: false
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Publish dataform/ to dataform-release
+        run: scripts/publish_dataform_release.sh
