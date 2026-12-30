@@ -244,12 +244,12 @@ So nothing here claims to follow it. Share the document, or the points that matt
 ## 9. Decisions only you can make
 1. **Production project: decided.** It is `gtm-5vw2v855-zgezz` (2026-12-22). On 2026-12-30 Thabang chose to **keep it there**, although the ID suggests it was auto-created for the Tag Manager container GTM-5VW2V855. If that container is ever deleted, check first that this project isn't deleted with it.
 2. **The remaining GCP pieces:** the service accounts, the Dataform repository, and the nightly release and workflow configs. They are written as Cloud Shell steps in `DATAFORM_GCP_SETUP.md`, not run yet. Open there: how the `dataform-release` branch is made, and what happens if `africa-south1` doesn't offer Dataform.
-3. **Budget alert and hard caps:** the budget alert is in `WAREHOUSE_CHECKS.md` step 1. The caps are in `DATAFORM_GCP_SETUP.md` § Hard cost caps:
+3. **Budget alert and hard caps: done by Thabang** (reported 2026-12-30; amounts not recorded in the repo). Design: the budget alert is in `WAREHOUSE_CHECKS.md` step 1. The caps are in `DATAFORM_GCP_SETUP.md` § Hard cost caps:
    - Per dataset: not possible.
    - Per product: by each product's own accounts and the per-user daily quota.
    - Per project: the project daily quota.
    - Per query: `maximumBytesBilled`.
-   - Proposed amounts: 10 GiB a day per identity and 50 GiB a day for the project. You choose the amounts.
+   - The amounts proposed were 10 GiB a day per identity and 50 GiB a day for the project; the ones actually set are yours to record.
 4. **CMEK now or later** (section 2, rule 4).
 5. **Dashboard front end:** charts built into each product (full control, no extra licence), or an embedded BI tool (faster, but adds a vendor that processes data). Either way, E4 stays the only door to BigQuery.
 6. **Retention** for real events (section 7).

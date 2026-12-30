@@ -81,7 +81,24 @@ Typo tolerance is the biggest remaining gap: 5 of 6 typo questions hand off. Fix
 4. Never copy them into `data/basic_ecom.json` or any fact's keywords. A test that trains the model is no longer a test (`test_the_set_is_labelled_as_imitation_and_kept_apart_from_training`).
 
 ## Phase 4: a more agentic assistant (proposed, not built)
-- **"Vela AI" is not identified.** It isn't named in this repository, and a web search on 2026-12-30 found no agentic commerce product by that name. The nearest match is a payments and point-of-sale platform listed as "VELA" ([Capterra](https://www.capterra.co.za/software/1099445/VELA)). Nothing is designed around it until its owner shares its link and documentation.
+- **Vela AI is Botlhale's conversation-analytics product.** Botlhale is the company whose translation API the shop already uses (`store/translate.py`); "Bohlale" and "Bohlali" are the same name. Source: the Botlhale API spec, v2.3.0, read 2026-12-30 ([docs](https://docs.api.botlhale.ai/), `openapi.yaml`, "Vela API endpoints").
+  - **What the spec confirms:**
+    - Chats are uploaded as messages marked `Agent`, `user` or `bot`, with time, language, the agent's email, a date and an interaction ID.
+    - Call audio is uploaded with agent, team, department, call direction and free tags, then transcribed.
+    - Calls can be exported by date, team, agent, department and score range.
+    - The organisation record shows scorecards, pain points, smart search, coaching, a monthly audio allowance, and a switch to stop when that allowance is used up.
+  - **What else the same API offers:** speech-to-text (Bala) and text-to-speech (Seroki), each in 11 SA languages; hosted bots (`/start_conversation`, `/message`, by `bot_id`); and usage figures per service.
+  - **What the spec does not say:** where the data is stored, how long it is kept, what it costs, and whether our API access includes Vela. Ask Botlhale. `GET /organisations/vela/{OrgID}`, run by you with your own key, shows the last of these.
+- **How Vela could make us more agentic (proposal, not built).** Vela analyses conversations; it doesn't answer shoppers. So it would sit beside our assistant, not replace it:
+  1. Upload each finished assistant chat (`sender: user` / `bot`) and each WhatsApp handoff (`Agent`), tagged by product, never by person.
+  2. Use Vela's scorecards and pain points to find the questions we answer badly. They become new facts, tools or real test questions, through the same gate (0 wrong answers).
+  3. Later, Seroki and Bala could give voice in 11 languages on the same rule: our records answer, Botlhale only translates, speaks or transcribes.
+  - **Not** the hosted bots: they would answer from Botlhale's side, outside our records-only rule and outside this test set.
+- **Before any shopper text goes to Botlhale:**
+  - a POPIA operator agreement, plus where the data is stored and how long it is kept;
+  - redaction on our side first (`store/privacy.py`). The spec says the speech API's own `redact` option is "no longer offered";
+  - the shopper's consent wording covers it;
+  - a monthly cap: Vela's stop-at-limit switch, plus our own budget like the translation one (`store/translate.py`).
 - **What any agent layer must meet**, whichever provider:
   - It calls the same tools (`store/shop_tools.py`). It never answers from its own memory.
   - It passes this set with 0 wrong answers and at least the current baseline, plus the held-out set.
