@@ -1,0 +1,13 @@
+config {
+  type: "assertion",
+  description: "L9, from the order's side: every order has exactly one order_placed event. Catches an order whose event was lost (the shop saves the order first, then logs the event) and an order logged twice."
+}
+-- An order saved between the two halves of one export (events first, then tables) also shows here; the next export clears it.
+SELECT o.order_id, o.created_at, IFNULL(e.placed_events, 0) AS placed_events
+FROM ${ref("orders")} o
+LEFT JOIN (
+  SELECT order_id, COUNT(*) AS placed_events
+  FROM ${ref("retail_events")} WHERE event_type = 'order_placed' GROUP BY order_id
+) e USING (order_id)
+WHERE o.created_at >= TIMESTAMP('${dataform.projectConfig.vars.history_start}')  -- retail_events starts here too
+  AND IFNULL(e.placed_events, 0) != 1

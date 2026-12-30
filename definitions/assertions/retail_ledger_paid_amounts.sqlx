@@ -1,0 +1,12 @@
+config {
+  type: "assertion",
+  description: "L4 + L5: a paid order has exactly one paid payment of total x 100 cents; any other order has no paid cents."
+}
+SELECT o.order_id, o.status, o.total, p.paid_cents, p.paid_payments
+FROM ${ref("orders")} o
+LEFT JOIN (
+  SELECT order_id, SUM(amount_cents) AS paid_cents, COUNT(*) AS paid_payments
+  FROM ${ref("payments")} WHERE status = 'paid' GROUP BY order_id
+) p USING (order_id)
+WHERE (o.status = 'paid' AND (IFNULL(p.paid_cents, 0) != o.total * 100 OR p.paid_payments != 1))
+   OR (o.status != 'paid' AND IFNULL(p.paid_cents, 0) != 0)

@@ -1,0 +1,16 @@
+config {
+  type: "assertion",
+  description: "L3: a one-of-one piece is in at most one order that hasn't been undone. It may sell again only after a return was restocked (each restock allows one more sale), or if the earlier order was cancelled before payment."
+}
+WITH sales AS (
+  SELECT i.item_id, COUNT(*) AS live_orders
+  FROM ${ref("order_items")} i JOIN ${ref("orders")} o USING (order_id)
+  WHERE o.status != 'cancelled'
+  GROUP BY i.item_id
+),
+restocks AS (
+  SELECT item_id, COUNT(*) AS restocked FROM ${ref("returns")} WHERE status = 'restocked' GROUP BY item_id
+)
+SELECT s.item_id, s.live_orders, IFNULL(r.restocked, 0) AS restocked
+FROM sales s LEFT JOIN restocks r USING (item_id)
+WHERE s.live_orders > 1 + IFNULL(r.restocked, 0)

@@ -1,0 +1,8 @@
+config {
+  type: "assertion",
+  description: "Every event_type is one the shop defines (store/events.py, mirrored in includes/retail.js). Catches a new or misspelt event that no visit, funnel or dashboard rule knows about."
+}
+SELECT event_type, COUNT(*) AS events, MIN(ts) AS first_seen, MAX(ts) AS last_seen
+FROM ${ref("retail_events")}
+WHERE event_type IS NULL OR event_type NOT IN (${retail.sqlList(retail.EVENT_TYPES)})
+GROUP BY event_type

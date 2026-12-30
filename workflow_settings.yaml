@@ -1,0 +1,17 @@
+dataformCoreVersion: 3.2.1
+# Production project (decided 2026-12-22). Every dataset and table this repo builds is named for its product,
+# so no other Second Story product or pipeline can collide with it:
+#   datasets  ssc_retail_<layer>   (core, marts, assertions; raw lands in ssc_retail_raw)
+#   tables    retail_<thing>
+# Home Discovery builds homes_* here; Finance builds finance_* in its own project (docs/data/CROSS_PRODUCT.md). Checked on every push by
+# scripts/check_dataform.py (tests/test_dataform_naming.py and the "Dataform" CI job).
+defaultProject: gtm-5vw2v855-zgezz
+defaultLocation: africa-south1
+defaultDataset: ssc_retail_core
+defaultAssertionDataset: ssc_retail_assertions
+vars:
+  product: retail
+  raw_dataset: ssc_shop_synthetic  # where the export is loaded. Synthetic until real exports land in ssc_retail_raw.
+  history_start: "2026-01-01"
+  session_gap_minutes: "30"
+  low_confidence: "0.25"
