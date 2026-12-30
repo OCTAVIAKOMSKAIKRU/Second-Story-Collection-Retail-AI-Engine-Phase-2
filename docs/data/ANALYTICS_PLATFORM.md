@@ -39,7 +39,7 @@ This page doesn't repeat them.
 | # | From → to | Who is calling | Can do | Carries | In transit | Built? |
 |---|---|---|---|---|---|---|
 | E1 | shop database → export files | `scripts/export_bigquery.py` on the shop's host | read the shop DB (opened read-only) | allow-listed columns; `customer_key` = HMAC(email); `session_key` = hash(session) | local disk | **yes** |
-| E2 | export → `ssc_shop_raw` | **loader** service account | write raw tables only (`bigquery.dataEditor` on that one dataset) + run jobs (`bigquery.jobUser`) | the export files | TLS (Google APIs accept HTTPS only) | the command is printed; first real load was by hand (ERD §6) |
+| E2 | export → `ssc_retail_raw` | **loader** service account (`retail-loader`) | write raw tables only (`bigquery.dataEditor` on that one dataset) + run jobs (`bigquery.jobUser`) | the export files | TLS (Google APIs accept HTTPS only) | the command is printed; first real load was by hand (ERD §6) |
 | E3 | raw → core/marts/assertions | **Dataform** service account | read raw; write core, marts, assertions | SQL only, nothing leaves Google Cloud | inside BigQuery | **code yes, GCP setup no** |
 | E4 | marts → product backend | **embedded-analytics reader** service account, one per product | read that product's marts only (`bigquery.dataViewer` on `ssc_<product>_marts`) + run jobs | aggregates | TLS | no |
 | E5 | product backend → signed-in browser | the product's own session (shop: account cookie, `docs/accounts/ACCOUNTS_DESIGN.md`) | see the dashboards its role allows | chart data (JSON) | TLS | no |
@@ -89,8 +89,11 @@ This page doesn't repeat them.
 | Product | Repo | Datasets | Tables |
 |---|---|---|---|
 | Retail (the shop) | Retail AI Engine (this repo) | `ssc_retail_raw`, `ssc_retail_core`, `ssc_retail_marts`, `ssc_retail_assertions` | `retail_*` |
-| Finance | Finance MVP | `ssc_finance_raw`, `ssc_finance_core`, `ssc_finance_marts`, `ssc_finance_assertions` (reserved, empty) | `finance_*` |
-| Home Discovery | Home Discovery Tool | `ssc_home_*` (named here, not created) | `home_*` |
+| Finance | Finance MVP | `finance_raw`, `finance_core`, `finance_marts`, `finance_assertions`, in **its own GCP project** (Finance repo `warehouse/`, decided 2026-12-22; project not created yet) | `finance_*` |
+| Home Discovery | Home Discovery Tool | `homes_raw`, `homes_core`, `homes_marts`, `homes_assertions`, in this project (built 2026-12-22 by that repo) | `homes_*` |
+| Across products | none yet | proposed: `ssc_group_marts`, counts by day only (`CROSS_PRODUCT.md`) | `group_*` |
+
+- **`ssc_finance_*` here conflicts with the Finance repo's decision.** I reserved these four datasets in this project on 2026-12-22, before reading that repo. They are empty. Finance builds in its own project, so they should be deleted. Not done: it needs your yes.
 
 - **`ssc_shop_*` is not ours.** Another Dataform project, "second-story-warehouse", built `ssc_shop_core`, `ssc_shop_marts` and `ssc_shop_assertions`, plus `raw_spend`. Its shop tables and views were dropped on 2026-12-24, when Retail became the only owner of the shop's tables; the three datasets remain, empty. This repo never writes there. The check below fails the build if anything points at those datasets.
 - **Enforced on every push:** `scripts/check_dataform.py`, run by `tests/test_dataform_naming.py` and the CI job "dataform". It fails the build if:
@@ -108,7 +111,7 @@ This page doesn't repeat them.
 
 - **Readable in the console:** every dataset, table, column and check view has a plain description.
 - **Labels:** `product`, `layer`, `repo`, `managed_by=dataform`, and `served=embedded` on marts. `data_class=synthetic` stays on until real exports replace the synthetic source. Billing reports can group cost by these.
-- **No automatic deletion:** the `ssc_retail_*` and `ssc_finance_*` datasets have no table or partition expiry. `ssc_shop_synthetic` keeps its 60-day expiry.
+- **No automatic deletion:** the `ssc_retail_*` datasets have no table or partition expiry. `ssc_shop_synthetic` keeps its 60-day expiry.
 - **Region:** `africa-south1` (Johannesburg), so data stays in South Africa.
 
 ## 4. Users, sessions and events: one definition each (S10)
@@ -236,9 +239,14 @@ So nothing here claims to follow it. Share the document, or the points that matt
 (Google also publishes an open-source marketing-mix model called Meridian. It measures media effect on sales, not cloud cost, so I haven't assumed that's what you meant.)
 
 ## 9. Decisions only you can make
-1. **Production project: decided 2026-12-22, `gtm-5vw2v855-zgezz`.** Open question: the ID matches the server-side Tag Manager test container GTM-5VW2V855, so it is probably that container's auto-created project (not confirmed). Keep production there, or move to a dedicated Second Story project?
-2. **The remaining GCP pieces:** the three service accounts in section 2, the Dataform repository linked to this GitHub repo, a release config and a daily workflow. Datasets are done. These need someone signed in to Google Cloud.
-3. **Budget alert and query quota:** Billing → Budgets & alerts for the project, alerts at 50/90/100%; a BigQuery "query usage per day" quota for a hard cap. You choose the amounts.
+1. **Production project: decided.** It is `gtm-5vw2v855-zgezz` (2026-12-22). On 2026-12-30 Thabang chose to **keep it there**, although the ID suggests it was auto-created for the Tag Manager container GTM-5VW2V855. If that container is ever deleted, check first that this project isn't deleted with it.
+2. **The remaining GCP pieces:** the service accounts, the Dataform repository, and the nightly release and workflow configs. They are written as Cloud Shell steps in `DATAFORM_GCP_SETUP.md`, not run yet. Open there: how the `dataform-release` branch is made, and what happens if `africa-south1` doesn't offer Dataform.
+3. **Budget alert and hard caps:** the budget alert is in `WAREHOUSE_CHECKS.md` step 1. The caps are in `DATAFORM_GCP_SETUP.md` § Hard cost caps:
+   - Per dataset: not possible.
+   - Per product: by each product's own accounts and the per-user daily quota.
+   - Per project: the project daily quota.
+   - Per query: `maximumBytesBilled`.
+   - Proposed amounts: 10 GiB a day per identity and 50 GiB a day for the project. You choose the amounts.
 4. **CMEK now or later** (section 2, rule 4).
 5. **Dashboard front end:** charts built into each product (full control, no extra licence), or an embedded BI tool (faster, but adds a vendor that processes data). Either way, E4 stays the only door to BigQuery.
 6. **Retention** for real events (section 7).
