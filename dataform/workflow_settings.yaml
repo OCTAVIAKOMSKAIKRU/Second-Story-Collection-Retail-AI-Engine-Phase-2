@@ -3,7 +3,7 @@ dataformCoreVersion: 3.2.1
 # so no other Second Story product or pipeline can collide with it:
 #   datasets  ssc_retail_<layer>   (core, marts, assertions; raw lands in ssc_retail_raw)
 #   tables    retail_<thing>
-# Finance uses finance / ssc_finance_*, Home Discovery home / ssc_home_*. Checked on every push by
+# Home Discovery builds homes_* here; Finance builds finance_* in its own project (docs/data/CROSS_PRODUCT.md). Checked on every push by
 # scripts/check_dataform.py (tests/test_dataform_naming.py and the "Dataform" CI job).
 defaultProject: gtm-5vw2v855-zgezz
 defaultLocation: africa-south1

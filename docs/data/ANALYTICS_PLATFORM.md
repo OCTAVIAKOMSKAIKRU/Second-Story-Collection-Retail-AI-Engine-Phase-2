@@ -2,7 +2,7 @@
 
 **Status (2026-12-22):**
 - **Built and verified end to end in BigQuery:** the retail tables and checks, in project `gtm-5vw2v855-zgezz` (production, decided 2026-12-22), from the synthetic export. 17/17 checks pass, and every column has a description (section 6).
-- **Reserved, empty:** the Finance datasets `ssc_finance_raw/core/marts/assertions`, for the Finance MVP repo's own build.
+- **Removed 2026-12-30:** the four empty `ssc_finance_*` datasets reserved here on 2026-12-22. Finance builds `finance_*` in its own project (Finance repo `warehouse/`).
 - **Designed, not built:** the embedded-analytics endpoint, service accounts, Dataform repository and schedule in GCP, budget alert, CMEK.
 - **Waiting on you:** the decisions in section 9.
 
@@ -93,7 +93,10 @@ This page doesn't repeat them.
 | Home Discovery | Home Discovery Tool | `homes_raw`, `homes_core`, `homes_marts`, `homes_assertions`, in this project (built 2026-12-22 by that repo) | `homes_*` |
 | Across products | none yet | proposed: `ssc_group_marts`, counts by day only (`CROSS_PRODUCT.md`) | `group_*` |
 
-- **`ssc_finance_*` here conflicts with the Finance repo's decision.** I reserved these four datasets in this project on 2026-12-22, before reading that repo. They are empty. Finance builds in its own project, so they should be deleted. Not done: it needs your yes.
+- **`ssc_finance_*` was deleted on 2026-12-30, with Thabang's yes.**
+  - Why it went: I reserved these four datasets on 2026-12-22, before reading the Finance repo. That repo plans its own project, because of standard S1: real Finance data must not share a project with synthetic data, and this project holds `ssc_shop_synthetic`. Its code writes `finance_*`, never `ssc_finance_*`, on `main` and on all three open branches.
+  - The check before: all four datasets had no tables and no grants beyond the project defaults. They were dropped with `RESTRICT`, which refuses to drop a dataset that isn't empty.
+  - Still yours to decide: the Finance runbook marks "a new project for Finance only" as proposed. Deleting these datasets doesn't settle it either way.
 
 - **`ssc_shop_*` is not ours.** Another Dataform project, "second-story-warehouse", built `ssc_shop_core`, `ssc_shop_marts` and `ssc_shop_assertions`, plus `raw_spend`. Its shop tables and views were dropped on 2026-12-24, when Retail became the only owner of the shop's tables; the three datasets remain, empty. This repo never writes there. The check below fails the build if anything points at those datasets.
 - **Enforced on every push:** `scripts/check_dataform.py`, run by `tests/test_dataform_naming.py` and the CI job "dataform". It fails the build if:
@@ -175,7 +178,7 @@ The query checklist (standards §4) and the forensic method (`QUERY_REVIEW_FOREN
 
 | Step | Result |
 |---|---|
-| Datasets | `ssc_retail_raw/core/marts/assertions` and `ssc_finance_raw/core/marts/assertions` created in `africa-south1`, with descriptions and labels and no expiry. Confirmed by reading their settings back. |
+| Datasets | `ssc_retail_raw/core/marts/assertions` (and the reserved `ssc_finance_*`, deleted 2026-12-30) created in `africa-south1`, with descriptions and labels and no expiry. Confirmed by reading their settings back. |
 | Tables | `scripts/dataform_build_sql.py` turned the compiled graph into SQL. It produces exactly the SQL that ran (compared statement by statement). 5 tables built, then 17 check views. |
 | Confirmation (`db/bigquery/qa/retail_dataform_checks.sql`, read-only) | **17/17 checks: 0 rows. 0 of 75 columns without a description.** 37 events, 6 visits, 2 buyers. Paid R1 840 three ways: buyers table, dashboard table, and the payments snapshot (= 184 000 paid cents in `reconcile.sql`). |
 | Naming check | `scripts/check_dataform.py --compiled`: passes. Its tests prove it fails on a wrong dataset, `ssc_shop_*`, an unprefixed table, missing labels, and a target in another project. |
