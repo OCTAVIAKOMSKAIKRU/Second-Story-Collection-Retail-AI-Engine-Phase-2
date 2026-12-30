@@ -81,7 +81,11 @@ Typo tolerance is the biggest remaining gap: 5 of 6 typo questions hand off. Fix
 4. Never copy them into `data/basic_ecom.json` or any fact's keywords. A test that trains the model is no longer a test (`test_the_set_is_labelled_as_imitation_and_kept_apart_from_training`).
 
 ## Phase 4: a more agentic assistant (proposed, not built)
-- **"Vela AI" is not identified.** It isn't named in this repository, and a web search on 2026-12-30 found no agentic commerce product by that name. The nearest match is a payments and point-of-sale platform listed as "VELA" ([Capterra](https://www.capterra.co.za/software/1099445/VELA)). Nothing is designed around it until its owner shares its link and documentation.
+- **Vela AI is our own planned assistant, not an outside product.** Its name stems from Bohlale (Thabang, 2026-12-30).
+  - The Finance repo calls it Bohlale AI: "the planned assistant across the three products", with each product's sessions kept separate (`warehouse/README.md`, open question 4).
+  - It is separate from Botlhale AI, the translation API this shop already uses (`store/translate.py`). Whether Vela will use Botlhale is not decided.
+  - It isn't built in any of the three repos (checked 2026-12-30).
+  - A web search for "Vela AI" finds only an unrelated payments platform, so search our own records, not the web.
 - **What any agent layer must meet**, whichever provider:
   - It calls the same tools (`store/shop_tools.py`). It never answers from its own memory.
   - It passes this set with 0 wrong answers and at least the current baseline, plus the held-out set.

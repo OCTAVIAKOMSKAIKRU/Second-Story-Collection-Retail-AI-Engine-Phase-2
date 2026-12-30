@@ -43,4 +43,4 @@ It shows whether the products move together: for example, shop visits rising in 
 ## Decisions needed
 1. ~~Delete the empty `ssc_finance_*` datasets~~: done 2026-12-30. Still open: confirm Finance gets its own project (the Finance runbook, step 0).
 2. Does each product's consent wording cover counts being shown next to the other products'? Counts carry no keys, but the wording is yours to confirm.
-3. Is "Bohlale AI", named in the Finance repo as the planned assistant across the three products, what you called "Vela AI"? If it reads analytics, it should read `ssc_group_marts` and the product marts, never raw or core (the Finance repo says the same for `finance_marts`).
+3. ~~Is "Vela AI" the same as Bohlale AI?~~ Yes: Vela AI stems from Bohlale, the planned assistant across the three products (Thabang, 2026-12-30). Still to decide: whether it reads analytics at all. If it does, it reads `ssc_group_marts` and the product marts, never raw or core (the Finance repo says the same for `finance_marts`).
