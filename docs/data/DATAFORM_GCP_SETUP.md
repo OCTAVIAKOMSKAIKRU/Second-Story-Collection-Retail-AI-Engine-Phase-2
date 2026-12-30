@@ -105,7 +105,9 @@ gcloud secrets add-iam-policy-binding retail-dataform-github --member="serviceAc
 
 **8. The Dataform repository**, linked to GitHub.
 
-- It reads the branch **`dataform-release`**, not `main`. Dataform needs `workflow_settings.yaml` at the top of the branch it reads, and the API has no setting for a folder. Ours is in `dataform/`. How that branch is made is open point 1.
+- It reads the branch **`dataform-release`**, not `main`. Dataform needs `workflow_settings.yaml` at the top of the branch it reads, and the API has no setting for a folder. Ours is in `dataform/`.
+- **CI makes that branch.** The `dataform-release` job (`.github/workflows/tests.yml`) runs `scripts/publish_dataform_release.sh` on every push to main, once the tests and the compile pass. It publishes `dataform/` as the top of the branch: one commit per change, each a fast-forward on the last, and nothing when `dataform/` hasn't changed. Each commit names the main commit it came from.
+- **Edit `dataform/` on main only.** A commit made on the release branch itself, for example from a Dataform workspace, is kept in its history, but the next release replaces its files with main's.
 - The secret version is the number, not `latest`: the API asks for `projects/*/secrets/*/versions/*`.
 
 ```bash
@@ -156,11 +158,7 @@ Points to keep in mind:
 **Where to set them:** console → IAM & Admin → Quotas & System Limits → search `BigQuery API` and `Query usage per day`. There are two rows: per project, and per user. Select each → Edit.
 
 ## Open points (yours to decide)
-1. **How the `dataform-release` branch is made.** Options:
-   - **a. A CI job publishes `dataform/` as that branch on every merge to main** (`git subtree split`). One source of truth. It needs that job to have `contents: write`.
-   - **b. A separate GitHub repo for the warehouse code.** That is how "second-story-warehouse" is done.
-
-   Until one is chosen, step 8 can run but step 9's compile will fail.
+1. ~~How the `dataform-release` branch is made.~~ **Decided 2026-12-30: a CI job** (option a), as step 8 describes. Only that job has `contents: write`. It uses `git commit-tree` rather than `git subtree split`, so each run handles one commit instead of replaying history. The branch first appears at the first push to main after this change.
 2. **If `africa-south1` isn't offered (step 2):** Dataform's own region can differ from the data's. The build still runs in `africa-south1` from `workflow_settings.yaml`. Choosing another Dataform region would store code and compilation metadata outside South Africa. Your call under POPIA.
 3. **The no-keys policy.** `iam.disableServiceAccountKeyCreation` is an organisation policy, and this project has no organisation yet. See `DOMAINS_AND_WORKSPACE.md`.
 4. **Where `retail-loader` and `retail-dashboard-reader` sign in from** depends on where the shop is hosted. Use Workload Identity Federation, like the checks reader, or an account attached to Cloud Run. Never a key.
