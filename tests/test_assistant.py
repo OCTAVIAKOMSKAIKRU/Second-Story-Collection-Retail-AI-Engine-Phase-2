@@ -95,7 +95,7 @@ def test_answers_are_deterministic(bot):
 
 
 def test_every_answer_carries_the_knowledge_version(bot):
-    assert bot.answer("PAXI")["kb_version"].startswith("retr-v2|facts-v2|catalog-v1")
+    assert bot.answer("PAXI")["kb_version"].startswith("retr-v3|facts-v2|catalog-v1")
 
 
 def test_stemming_is_predictable():
@@ -145,3 +145,23 @@ def test_condition_question_naming_another_piece_answers_about_that_piece(bot):
     r = bot.answer("tell me about the condition of the bentwood chair", frame="03_Product", product_id="SSC-0004")
     assert r["sources"] == ["item:SSC-0001", "fact:grading"]
     assert bot.store.items["SSC-0001"]["condition_notes"] in r["reply"] and "Overcoat" not in r["reply"]
+
+
+@pytest.mark.parametrize("question", ["can u hold it for me till month end", "keep it aside for me until friday",
+                                      "do you do lay-by"])
+def test_asking_us_to_hold_a_piece_goes_to_a_person(bot, question):
+    """No holds policy exists yet; "month" once matched the 6-month warranty answer."""
+    r = bot.answer(question, product_id="SSC-0011")
+    assert r["handoff"] is True and r["sources"] == []
+
+
+def test_is_it_on_hold_still_reads_live_stock(bot):
+    r = bot.answer("is it on hold?", product_id="SSC-0011")
+    assert r["handoff"] is False and r["sources"][0].startswith("live:availability")
+
+
+@pytest.mark.parametrize("question, wrong", [("is it 2nd hand", "item:SSC-0002"),
+                                             ("wat if it stops working", "item:SSC-0005"),
+                                             ("sales last qtr by region pls", "item:SSC-0011")])
+def test_a_listing_is_not_suggested_for_words_only_in_its_story(bot, question, wrong):
+    assert wrong not in bot.answer(question)["sources"]

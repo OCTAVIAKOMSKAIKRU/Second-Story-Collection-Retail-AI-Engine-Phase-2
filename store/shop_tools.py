@@ -32,7 +32,7 @@ CATEGORY_WORDS = {
     "Home": {"home", "homeware", "homewares", "decor", "furniture", "household", "interior"},
 }
 
-STOCK = re.compile(r"\b(in stock|out of stock|available|availability|still (there|here|for sale|on sale|got|have)|"
+STOCK = re.compile(r"\b(in stock|out of stock|avail(able|ability)?|still (there|here|for sale|on sale|got|have)|"
                    r"sold( out)?|been (bought|ordered|taken)|reserved|on hold|can i (still )?(buy|get|order) (it|this|that|one)|"
                    r"(do|does) (you|it) (still )?(have|stock) (it|this|that))\b", re.I)
 PRICE = re.compile(r"\b(how much|price|cost|costs|pric(e|ed)|rand|r\s?\d)\b", re.I)
