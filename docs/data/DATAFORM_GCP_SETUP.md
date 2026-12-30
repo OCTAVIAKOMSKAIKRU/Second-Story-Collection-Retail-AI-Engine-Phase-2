@@ -131,6 +131,8 @@ curl -s -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" -H 
 
 ## Hard cost caps
 
+**Status: set by Thabang** (reported 2026-12-30). The amounts aren't recorded in any of the three repos, and this session can't read GCP quota settings, so they are not verified here. Write the amounts below when convenient; they aren't secret.
+
 What BigQuery can and cannot cap (Google's docs, checked 2026-12-30):
 
 | Cap | Exists? | How |
