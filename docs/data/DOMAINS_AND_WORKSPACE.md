@@ -22,12 +22,48 @@
   | `analytics-viewers@` | `dataViewer` on marts only |
   | `security-alerts@` | Budget, quota and check alerts land here |
 
-## 3. Move the projects under the organisation
-- [ ] Move `gtm-5vw2v855-zgezz` (production: Retail and Home) into the organisation. Console → IAM & Admin → Settings / Migrate. Moving keeps its data, datasets and IAM.
-- [ ] **Folders:** `second-story/` → `retail-homes/` for the shared production project and `finance/`. Create the **Finance project inside the organisation from the start**, as the Finance repo's own runbook plans.
-- [ ] Move the **billing account** under the organisation, and point budget alerts at `security-alerts@`.
+## 3. One project per product (decided 2026-12-30)
+
+**The plan:**
+- **Finance:** its own project now, created inside the organisation from the start.
+- **Retail and Home:** move once, when the organisation exists, to projects with plain names.
+- **Billing:** one billing account for all three projects.
+
+| Project | Holds | When |
+|---|---|---|
+| `second-story-finance` | `finance_*` (Finance repo `warehouse/`) | first, inside the organisation; nothing exists yet, so nothing moves |
+| `second-story-retail` | `ssc_retail_*` | when the organisation exists |
+| `second-story-homes` | `homes_*` | when the organisation exists |
+
+The names are suggestions. A project ID can't be changed later, so check each name is free before creating it.
+
+**Why this shape:**
+- **Cost:** a project costs nothing in itself; you pay for what runs in it. One billing account keeps one invoice, with a budget alert per project. Copying data within `africa-south1` is free to run; only the copy's storage is billed ([BigQuery pricing](https://cloud.google.com/bigquery/pricing)). The real cost is setup time: service accounts, a Dataform repository and quotas for each project, using `DATAFORM_GCP_SETUP.md` with the new project ID.
+- **Readability:** one project is one product, so the console needs no explanation. `gtm-5vw2v855-zgezz` is named after a Tag Manager test container and tells nobody what's inside.
+- **Caps that fit each product:** inside one project, every identity gets the same per-user daily limit. With one project each, each product gets its own daily quota and budget.
+- **Quality:**
+  - Finance is kept apart from synthetic data (standard S1), and a mistake in another product can't reach it.
+  - Retail and Home move only once, so nothing is moved twice.
+
+**What stays the same:**
+- **Dataset and table names** (`ssc_retail_*`, `homes_*`, `finance_*`). Inside separate projects the prefix is redundant but harmless. The naming checks enforce it, and renaming would be work with no gain.
+- **The region:** `africa-south1` for every project.
+
+**Moving Retail and Home, when the organisation exists:**
+- [ ] Create the project in its folder, link the billing account, and add a budget alert to `security-alerts@`.
+- [ ] Copy **raw data only**, within `africa-south1`, and check row counts against the source:
+  - Retail: today the raw source is the synthetic set (`ssc_shop_synthetic`); real exports land in `ssc_retail_raw`.
+  - Home: `homes_raw`.
+- [ ] **Rebuild core, marts and checks with Dataform; don't copy them.** Dataset copies leave views behind, and a rebuild proves the code still works on the new project.
+- [ ] Change `defaultProject` in that product's `workflow_settings.yaml`. Run `DATAFORM_GCP_SETUP.md` with the new ID: accounts, grants, Dataform, quotas.
+- [ ] Point the loaders, the dashboard reader and the warehouse checks (`WAREHOUSE_CHECKS.md`) at the new project. Run the confirmation query: every check must read `PASS`, with the same totals as before.
+- [ ] Keep `gtm-5vw2v855-zgezz` read-only for 30 days, then delete it. Delete nothing before every check passes in the new projects.
+- [ ] **Check the GTM link first.** The old project's ID suggests it was auto-created with Tag Manager container GTM-5VW2V855. Confirm that changes to the container don't touch the project, or the project's deletion the container.
+
+**Also when the organisation arrives:**
+- [ ] Move the **billing account** under the organisation.
 - [ ] Replace each personal-account grant with the matching group. Keep one personal owner until the groups are proven.
-- [ ] **Check the GTM link.** The production project's ID suggests it was auto-created with Tag Manager container GTM-5VW2V855. Before moving or cleaning up Tag Manager, confirm that deleting the container doesn't touch the project.
+- [ ] **Folders:** `second-story/` → `retail/`, `homes/`, `finance/`. Policies can then differ per product, Finance strictest.
 
 ## 4. Organisation policies (only possible once the organisation exists)
 - [ ] `iam.disableServiceAccountKeyCreation`: nobody can download a service account key. Our setup uses none (`DATAFORM_GCP_SETUP.md`, `WAREHOUSE_CHECKS.md`).
