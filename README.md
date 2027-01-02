@@ -21,7 +21,7 @@ The Second Story Collective is a shop for pre-loved and refurbished goods in Sou
 - Ozow and Peach Payments: coded, not yet run against either sandbox.
 - Botlhale AI translation: optional, and off unless its keys are set.
 
-**Retired:** the Phase 2 TensorFlow/TFLearn model (`main.py`) and its `market_intelligence.csv` log. They are kept for reference. The workflow `main.yml` still retrains the old model on each push to `main`, but the shop does not use the result and nothing is deployed.
+**Retired:** the Phase 2 TensorFlow/TFLearn model (`main.py`) and its `market_intelligence.csv` log. They are kept for reference. The training workflow (`main.yml`) no longer runs on its own; it can only be started by hand, and it deploys nothing.
 
 ### 🛠️ Collaboration Workflow
 1. **Design (Kamo):** Figma components are assigned Frame IDs (e.g., `03_Product`).

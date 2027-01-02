@@ -1,5 +1,5 @@
 name: Shop alerts
-# Emails ALERT_TO when the shop's tests or the bot training fail on main, runs the nightly build check, and sends a test
+# Emails ALERT_TO when the shop's tests fail on main, runs the nightly build check, and sends a test
 # email on demand. Needs three repository secrets: ALERT_TO, ALERT_SMTP_USER, ALERT_SMTP_PASSWORD
 # (see docs/alerts/ALERTS.md). Live-data alerts (payments, event log) run where the shop runs, not here:
 # GitHub can't see the orders database or the event log.
@@ -17,7 +17,7 @@ on:
   schedule:
     - cron: "17 3 * * *"  # 05:17 South African time, daily
   workflow_run:
-    workflows: ["Shop tests", "Train and Deploy Second Story Bot"]
+    workflows: ["Shop tests"]
     types: [completed]
     branches: [main]
 
