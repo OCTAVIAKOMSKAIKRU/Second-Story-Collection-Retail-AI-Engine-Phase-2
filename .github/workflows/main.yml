@@ -1,8 +1,8 @@
 name: Train and Deploy Second Story Bot
 
+# Retired: the shop doesn't use this Phase 2 model. Kept for reference, and runs only when someone starts it by hand.
 on:
-  push:
-    branches: [ main ]
+  workflow_dispatch:
 
 permissions:
   contents: read
