@@ -1,19 +1,32 @@
 # Second Story Collection: Retail AI Engine (Phase 2)
 
 ### 🚀 Overview
-A context-aware Neural Network backend for the South African circular economy. This engine powers the Second Story Collection e-commerce experience, bridging the gap between curated thrift/refurbished goods and consumer trust.
+The Second Story Collective is a shop for pre-loved and refurbished goods in South Africa. Each item is graded and its marks are shown before you pay. The assistant answers from the shop's own records, cites them, and hands over to a person when it does not know.
+
+**Status:** built and tested, not deployed. The catalogue is sample data and no real payment has been taken.
 
 ### 🧠 The Tech Stack
-- **Inference Engine:** TensorFlow 2.20 / TFLearn (Deep Neural Network)
-- **API Bridge:** Flask with CORS (Production Ready)
-- **Context Handling:** Frame-aware logic mapping Figma Design IDs to AI Intent.
-- **Automation:** GitHub Actions CI/CD for automated training and deployment.
-- **Intelligence:** Proprietary Market Intelligence Logger (`.csv` to `MySQL` pipeline).
+| Part | Built with |
+|---|---|
+| Shop and API | Python 3.12, Flask, Flask-CORS, server-rendered templates |
+| Assistant | Retrieval (TF-IDF and cosine similarity) in plain Python over `data/store_facts.json` and the catalogue. No neural network and no language model |
+| Orders and payments data | SQLite |
+| Event log | JSON lines. Emails, phone numbers and long numbers are removed before writing |
+| Packaging | Docker and Docker Compose, for local use |
+| Tests and checks | pytest and GitHub Actions |
+
+**Built, but not live**
+- PostgreSQL: the move from SQLite is rehearsed in the tests. The shop does not run on it.
+- BigQuery and Dataform (`dataform/`): every push compiles the project. It holds no real shop data.
+- Ozow and Peach Payments: coded, not yet run against either sandbox.
+- Botlhale AI translation: optional, and off unless its keys are set.
+
+**Retired:** the Phase 2 TensorFlow/TFLearn model (`main.py`) and its `market_intelligence.csv` log. They are kept for reference. The workflow `main.yml` still retrains the old model on each push to `main`, but the shop does not use the result and nothing is deployed.
 
 ### 🛠️ Collaboration Workflow
 1. **Design (Kamo):** Figma components are assigned Frame IDs (e.g., `03_Product`).
-2. **Engineering (Thabang):** Flask API receives Frame ID + User Intent + Product Metadata.
-3. **Delivery:** AI responds based on the user's specific location in the buyer journey.
+2. **Engineering (Thabang):** the Flask API receives the Frame ID, the question and the item being viewed.
+3. **Delivery:** the assistant answers from the shop's records for that item or topic.
 
 ### 🇿🇦 Logistics Integration
 - **PAXI:** 7-9 days (R60)
@@ -22,7 +35,7 @@ A context-aware Neural Network backend for the South African circular economy. T
 - **Cape Town hand delivery:** free in the metro, on our weekly run (Woodstock collection retired 2026-12-16)
 
 ### 📊 Professional Intelligence
-The system logs all queries to `market_intelligence.csv`. This data is used to identify high-demand products, gaps in consumer trust, and conversion friction points for our SME partners.
+The event log (`store/events.py`) records questions, with emails, phone numbers and long numbers removed. `scripts/events_report.py` checks it, and `/ops/report` turns it into a weekly view of sales, stock and the shopper journey.
 
 ---
 *Built for the South African Circular Economy.*
@@ -31,13 +44,13 @@ The system logs all queries to `market_intelligence.csv`. This data is used to i
 
 ## Phase 3: the Second Story Collective shop
 
-A working storefront built on the Phase 2 engine and the Phase 3 data standards (`docs/standards/`).
+A working storefront that replaces the Phase 2 engine and follows the Phase 3 data standards (`docs/standards/`).
 Brand, type and palette follow Kamo's Figma files.
 
 ```bash
 python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 .venv/bin/python app.py            # http://127.0.0.1:5000
-.venv/bin/python -m pytest -q      # 172 tests
+.venv/bin/python -m pytest -q      # 452 pass, 1 needs PostgreSQL (2 January 2027)
 .venv/bin/python scripts/events_report.py   # validate, balance and reconcile the event log
 .venv/bin/python scripts/validate_local.py  # one-command check of the whole build (Windows: .venv\Scripts\python)
 PAYMENTS_DEMO=1 .venv/bin/python app.py     # shows the payment flow with a simulated provider, no money moves
